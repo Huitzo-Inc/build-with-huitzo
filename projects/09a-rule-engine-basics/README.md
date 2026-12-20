@@ -187,10 +187,10 @@ A dispatch through `ctx.commands.execute` is not free: on a hosted Hub each one 
 
 ## What's next
 
-This rung runs a rule you hand it. Two follow-ups are coming next:
+This rung runs a rule you hand it. Two follow-ups:
 
-- **09b:** documents and saved rules, so rules live on the platform and you run them by name.
-- **09c:** nested logic (all of, any of) and a governed AI instruction, so a model can be one step in a rule without owning the verdict.
+- **[09b](../09b-rule-engine-documents):** documents and saved rules, so rules live on the platform and you run them by name.
+- **09c** (coming next): nested logic (groups inside groups, and `not`) and a governed AI instruction, so a model can be one step in a rule without owning the verdict.
 
 ## Run it for real
 

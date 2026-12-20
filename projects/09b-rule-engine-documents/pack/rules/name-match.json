@@ -1,0 +1,10 @@
+{
+  "id": "name-match",
+  "description": "The holder name is the same on every document, ignoring accents, case and spacing",
+  "steps": [
+    {"id": "names", "use": "get-field", "with": {"path": "holder.name"}, "input": {"records": "$documents"}},
+    {"id": "clean", "use": "normalize-text", "input": {"values": "$names.values"}},
+    {"id": "same", "use": "texts-equal", "input": {"values": "$clean.values"}}
+  ],
+  "verdict": "$same.equal"
+}

@@ -1,0 +1,5 @@
+[
+  {"type": "passport", "holder": {"name": "José Ruiz", "id": "A-1"}, "address": "Calle Reforma 10", "amount": 0},
+  {"type": "utility-bill", "holder": {"name": "jose ruiz", "id": "A-9"}, "address": 4412, "amount": 80},
+  {"type": "bank-statement", "holder": {"name": "Jose Ruis", "id": "A-1"}, "address": "Calle Reforma 10", "amount": 300.5}
+]

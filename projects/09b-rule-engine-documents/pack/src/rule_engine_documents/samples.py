@@ -1,0 +1,39 @@
+"""
+Module: rule_engine_documents.samples
+Description: The sample onboarding documents `seed-documents` writes, so the example runs on a
+            fresh Hub. One file per document. Two of them are wrong on purpose, so a run has
+            something to find.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+DEFAULT_PREFIX = "rule-engine/onboarding/"
+
+SAMPLE_DOCUMENTS: dict[str, dict[str, Any]] = {
+    "passport.json": {
+        "type": "passport",
+        "holder": {"name": "José Ruiz", "id": "A-1"},
+        "address": "Calle Reforma 10, Mexico City",
+        "amount": 0,
+    },
+    "utility-bill.json": {
+        "type": "utility-bill",
+        "holder": {"name": "  jose  RUIZ ", "id": "A-1"},
+        "address": 4412,
+        "amount": 80,
+    },
+    "bank-statement.json": {
+        "type": "bank-statement",
+        "holder": {"name": "Jose Ruis", "id": "A-1"},
+        "address": "Calle Reforma 10, Mexico City",
+        "amount": 300.5,
+    },
+}
+
+
+def with_prefix(prefix: str) -> str:
+    """A folder prefix that always ends in a slash (and is never empty)."""
+    prefix = prefix.strip() or DEFAULT_PREFIX
+    return prefix if prefix.endswith("/") else prefix + "/"
