@@ -24,7 +24,9 @@ class TextsEqualResult(BaseModel):
         description="True when every value is text or a number and every value is the same after normalising."
     )
     values: list[str] = Field(description="The normalised values, in input order.")
-    outliers: list[int] = Field(description="Indexes that differ from the most common value.")
+    outliers: list[int] = Field(
+        description="Indexes to blame: values that differ from the majority, or all of them when there is no majority."
+    )
 
 
 def comparable(value: Any) -> bool:
@@ -51,8 +53,15 @@ async def texts_equal(args: TextsEqualArgs, ctx: Context) -> TextsEqualResult:
     # anything: it is always an outlier.
     present = [i for i, v in enumerate(args.values) if comparable(v)]
     outliers = [i for i, v in enumerate(args.values) if not comparable(v)]
-    if present:
-        majority = Counter(normalised[i] for i in present).most_common(1)[0][0]
-        outliers += [i for i in present if normalised[i] != majority]
+    counts = Counter(normalised[i] for i in present)
+    if len(counts) >= 2:
+        top = max(counts.values())
+        winners = [value for value, count in counts.items() if count == top]
+        if len(winners) > 1:
+            # Several values share the top count (no value is shared at all, or groups tie):
+            # nobody is "the odd one out", so every document is blamed.
+            outliers = list(range(len(args.values)))
+        else:
+            outliers += [i for i in present if normalised[i] != winners[0]]
     outliers.sort()
     return TextsEqualResult(equal=not outliers, values=normalised, outliers=outliers)
