@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import pytest
 
 from rule_engine_governed import runtime
+from rule_engine_governed.audit import digest
 from rule_engine_governed.commands.extract_entity import ExtractedBatch, ExtractedItem
 from rule_engine_governed.commands.load_documents import digest_of
 from rule_engine_governed.commands.rules import ListRulesArgs, RuleIdArgs, SaveRuleArgs, get_rule, list_rules, save_rule
@@ -128,7 +129,7 @@ async def test_every_run_writes_one_record_and_returns_its_id(world, ctx, rules,
         ("name-match", "same", "texts-equal"),
     ]
     assert record.steps[0].fixed_parameters == {"path": "holder.name"}
-    assert record.steps[0].output["values"] == ["José Ruiz", "jose ruiz"]
+    assert record.steps[0].output["values"] == [digest("José Ruiz"), digest("jose ruiz")]
     assert (record.model_called, record.model_calls) == (False, 0)
 
 

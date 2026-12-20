@@ -120,3 +120,52 @@ async def test_a_nested_verdict_decides_a_real_run(ctx, docs):
         report = await run_rule(RunRuleArgs.model_validate({"rule": rule(verdict), "documents": docs.match}), ctx)
         assert report.problems == []
         assert (report.outcome, report.passed) == (("pass", True) if expected else ("fail", False)), verdict
+
+
+# --- three-valued logic ---------------------------------------------------------------------
+
+T, F, U = True, False, None
+VALUES = [T, F, U]
+
+
+def tri(verdict, a, b, c=T):
+    values = {A: a, B: b, C: c}
+    return evaluate(rule(verdict).verdict, lambda ref: values[ref])
+
+
+def test_kleene_all_is_false_if_any_false_else_unknown_if_any_unknown_else_true():
+    expected = {
+        (T, T): T, (T, F): F, (T, U): U,
+        (F, T): F, (F, F): F, (F, U): F,
+        (U, T): U, (U, F): F, (U, U): U,
+    }  # fmt: skip
+    for (a, b), want in expected.items():
+        assert tri({"all": [A, B]}, a, b) is want, (a, b)
+
+
+def test_kleene_any_is_true_if_any_true_else_unknown_if_any_unknown_else_false():
+    expected = {
+        (T, T): T, (T, F): T, (T, U): T,
+        (F, T): T, (F, F): F, (F, U): U,
+        (U, T): T, (U, F): U, (U, U): U,
+    }  # fmt: skip
+    for (a, b), want in expected.items():
+        assert tri({"any": [A, B]}, a, b) is want, (a, b)
+
+
+def test_kleene_not_swaps_true_and_false_and_leaves_unknown_alone():
+    assert [tri({"not": A}, v, T) for v in VALUES] == [F, T, U]
+
+
+def test_kleene_nested_trees_follow_the_same_tables():
+    verdict = {"all": [A, {"any": [B, {"not": C}]}]}
+    for a, b, c in itertools.product(VALUES, repeat=3):
+        not_c = None if c is None else (not c)
+        inner = T if T in (b, not_c) else (U if U in (b, not_c) else F)
+        want = F if F in (a, inner) else (U if U in (a, inner) else T)
+        assert tri(verdict, a, b, c) is want, (a, b, c)
+
+
+def test_with_no_unknowns_it_is_ordinary_two_valued_logic():
+    for a, b in itertools.product([T, F], repeat=2):
+        assert tri({"any": [{"not": A}, B]}, a, b) is ((not a) or b)

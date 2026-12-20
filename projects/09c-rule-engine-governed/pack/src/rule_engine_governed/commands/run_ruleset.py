@@ -16,7 +16,7 @@ from rule_engine_governed.audit import build_record
 from rule_engine_governed.commands.load_documents import LoadDocumentsResult
 from rule_engine_governed.commands.rules import bad_id_problem
 from rule_engine_governed.engine import refused, run_steps, validate_rule
-from rule_engine_governed.evidence import collect
+from rule_engine_governed.evidence import collect, unique
 from rule_engine_governed.models import Evidence, RuleReport, RulesetReport
 from rule_engine_governed.outcome import overall_outcome
 from rule_engine_governed.references import valid_id
@@ -58,7 +58,7 @@ async def run_ruleset(args: RunRulesetArgs, ctx: Context) -> RulesetReport:
     if problems:
         return refuse(problems)
     closure = await load_closure(ctx, ids)
-    missing = [r for r in ids if r not in closure.rules and r not in closure.unreadable]
+    missing = [r for r in ids if r not in closure.rules and r not in closure.unreadable | closure.tampered]
     if missing:
         return refuse([f"No saved rule '{r}'." for r in missing])
     if not ids:
@@ -111,8 +111,16 @@ async def _run_all(
 ) -> tuple[list[RuleReport], list[Evidence]]:
     reports: list[RuleReport] = []
     evidence: list[Evidence] = []
+    cache: dict[str, RuleReport] = {}  # one result per rule per run, wherever the rule is used
     for rule_id in ids:
         rule = closure.rules.get(rule_id)
+        if rule is None and rule_id in closure.tampered:
+            reports.append(
+                refused(
+                    rule_id, ["The saved rule does not match its recorded hash (changed outside save-rule); not run."]
+                )
+            )
+            continue
         if rule is None:  # stored in a format this pack no longer reads
             reports.append(refused(rule_id, ["The saved rule no longer fits the rule format."]))
             continue
@@ -120,7 +128,7 @@ async def _run_all(
         if rule_problems:  # saved while valid, stale now (an instruction or a sub-rule changed)
             reports.append(refused(rule_id, [f"Saved rule is no longer valid: {p}" for p in rule_problems]))
             continue
-        report = await run_steps(rule, docs.records, ctx.commands.execute, closure.rules, closure.meta)
+        report = await run_steps(rule, docs.records, ctx.commands.execute, closure.rules, closure.meta, cache)
         reports.append(report)
         evidence.extend(collect(rule, report, docs.paths, closure.rules))
-    return reports, evidence
+    return reports, unique(evidence)

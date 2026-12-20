@@ -31,6 +31,9 @@ class Instruction:
     explain: Callable[[Any, str], list[tuple[int, str]]]
     # Which document indexes hold a value that could not be verified (AI steps only; others have none).
     unverified: Callable[[Any], list[int]]
+    # True for an instruction that asks a model. Everything derived from its output is "AI-tainted":
+    # a verdict that rests on it can never be a pass or a fail by itself (see outcome.py).
+    ai: bool = False
 
 
 def _entry(
@@ -40,9 +43,10 @@ def _entry(
     args: type[BaseModel],
     result: type[BaseModel],
     inputs: tuple[str, ...],
+    ai: bool = False,
 ) -> Instruction:
     unverified = getattr(module, "unverified_indexes", _none)
-    return Instruction(name, command, args, result, inputs, module.failing_indexes, module.explain, unverified)
+    return Instruction(name, command, args, result, inputs, module.failing_indexes, module.explain, unverified, ai)
 
 
 def _none(result: Any) -> list[int]:
@@ -91,6 +95,7 @@ INSTRUCTIONS: dict[str, Instruction] = {
             extract_entity.ExtractEntityArgs,
             extract_entity.ExtractEntityResult,
             ("values",),
+            ai=True,
         ),
     )
 }

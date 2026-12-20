@@ -1,6 +1,6 @@
 {
   "id": "identity-check",
-  "description": "Composed: the structured name matches, and either the letter name matches too or the ids agree, and the shape is not broken",
+  "description": "Composed: the structured name matches, the letter name or the ids agree, and it is not the case that the letter needs review while the ids disagree",
   "steps": [
     {
       "id": "structured",
@@ -40,7 +40,14 @@
         ]
       },
       {
-        "not": "$letter.needs_review"
+        "not": {
+          "all": [
+            "$letter.needs_review",
+            {
+              "not": "$same-id.equal"
+            }
+          ]
+        }
       }
     ]
   }

@@ -52,7 +52,8 @@ class Closure:
     def __init__(self) -> None:
         self.rules: dict[str, Rule] = {}
         self.meta: dict[str, tuple[int, str]] = {}  # rule id -> (version, hash)
-        self.unreadable: set[str] = set()
+        self.unreadable: set[str] = set()  # stored in a format this pack cannot read
+        self.tampered: set[str] = set()  # content does not match the recorded hash: changed outside save-rule
 
 
 async def load_closure(ctx: Context, root_ids: list[str], overrides: dict[str, Rule] | None = None) -> Closure:
@@ -77,23 +78,28 @@ async def load_closure(ctx: Context, root_ids: list[str], overrides: dict[str, R
                 continue
             if stored is None:
                 continue
+            if content_hash(stored.rule) != stored.hash:
+                closure.tampered.add(rule_id)
+                continue
             closure.rules[rule_id] = stored.rule
             closure.meta[rule_id] = (stored.version, stored.hash)
         pending.extend(used_rule_ids(closure.rules[rule_id]))
     return closure
 
 
-async def dependants_of(ctx: Context, rule_id: str) -> list[str]:
-    """Ids of saved rules that run `rule_id` as a step."""
+async def dependants_of(ctx: Context, rule_id: str) -> tuple[list[str], list[str]]:
+    """Ids of saved rules that run `rule_id` as a step, and ids of saved rules that could not be read."""
     collection = rules_collection(ctx)
     found: list[str] = []
+    unreadable: list[str] = []
     for other in sorted(await collection.ids()):
         if other == rule_id:
             continue
         try:
             stored = await collection.get(other)
         except ValidationError:
+            unreadable.append(other)
             continue
         if stored is not None and rule_id in used_rule_ids(stored.rule):
             found.append(other)
-    return found
+    return found, unreadable

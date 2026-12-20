@@ -134,3 +134,31 @@ async def test_the_answer_is_matched_to_its_own_document_when_some_are_skipped(w
 async def test_the_entity_description_is_bounded(entity):
     with pytest.raises(ValueError):
         ExtractEntityArgs(values=["a"], entity=entity)
+
+
+async def test_a_fragment_of_a_word_or_a_very_short_value_is_not_found(world, ctx):
+    texts = ["Holder: Ruiz", "Holder: Li Wei", "Holder: Ruiz Lopez de la Vega"]
+    result = await extract(world, ctx, texts, "ru", "Li", "Lopez de la")
+    assert result.values == [None, None, "Lopez de la"], "'ru' is part of a word, 'Li' is under three characters"
+    assert result.unverified == [0, 1]
+
+
+@pytest.mark.parametrize(
+    ("value", "source", "found"),
+    [
+        ("Ruiz Lopez", "Mr. Ruiz Lopez, signed", True),
+        ("Lopez Ruiz", "Mr. Ruiz Lopez, signed", False),
+        ("Ruiz  LOPEZ", "ruiz lopez", True),
+        ("e", "e e e", False),
+        ("abc", "xabcx", False),
+        ("A-1", "id A-1 ok", True),
+        ("...", "a ... b", False),
+    ],
+)
+def test_the_value_must_be_a_run_of_whole_words_in_order(value, source, found):
+    assert appears_in(value, source) is found
+
+
+async def test_the_call_asks_for_temperature_zero(world, ctx):
+    await extract(world, ctx, TEXTS, "José Ruiz", "jose  ruiz", "Ana Pérez")
+    assert world.llm.complete.await_args.kwargs["temperature"] == 0

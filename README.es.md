@@ -1,4 +1,4 @@
-<!-- i18n-source-sha: 7feaf10b295163c57b1ca52459758e9fab75ae13202ab778fb60554e53dfed54 -->
+<!-- i18n-source-sha: 6c9a6fe150793c2e566c2714cc2db3ed28bab96af895667185ef1ea63190702e -->
 <!-- Este archivo es una traducción revisada de README.md (la fuente en inglés). No lo edites a mano para corregir contenido: actualiza el inglés y vuelve a generar. Ver .translation/README.md. -->
 
 # build-with-huitzo
@@ -146,7 +146,7 @@ Una pista corta para construir un motor de reglas genérico y extensible: comand
 |---------|----------|-----------------|---------------|
 | **09a** | [`09a-rule-engine-basics`](./projects/09a-rule-engine-basics) | Tres instrucciones por lotes y dos orquestadores que ejecutan cualquier regla dada como JSON, despachando comandos o compilando un pipeline en ejecución. | Una verificación nueva es dato, no código: la regla se valida antes de correr nada y el costo crece con los pasos, nunca con los documentos. |
 | **09b** | [`09b-rule-engine-documents`](./projects/09b-rule-engine-documents) | Documentos del almacenamiento de archivos, reglas guardadas por tenant, un catálogo de instrucciones y una ejecución de conjunto de reglas que devuelve evidencia por archivo. | Las reglas guardadas son datos por tenant: las inválidas se rechazan al guardarlas, y una ejecución responde con archivos y razones, no con índices. |
-| **09c** | [`09c-rule-engine-governed`](./projects/09c-rule-engine-governed) | Lógica anidada en el veredicto, reglas construidas a partir de reglas, una instrucción de IA gobernada, un resultado de tres estados y un registro de auditoría por cada ejecución. | Un paso de IA es solo otra instrucción: el modelo propone, el código verifica y un aprobado nunca puede venir solo del modelo. |
+| **09c** | [`09c-rule-engine-governed`](./projects/09c-rule-engine-governed) | Lógica anidada en el veredicto, reglas construidas a partir de reglas, una instrucción de IA gobernada, un resultado de tres estados y un registro de auditoría por cada ejecución. | Un paso de IA es solo otra instrucción: el modelo propone, y un veredicto que descansa solo en él pasa a una persona con una sugerencia, nunca a un aprobado ni a un fallo. |
 
 ## Ejecuta en tu propio Hub
 

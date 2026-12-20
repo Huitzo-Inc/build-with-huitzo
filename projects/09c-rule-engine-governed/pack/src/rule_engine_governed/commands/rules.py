@@ -134,7 +134,16 @@ async def delete_rule(args: RuleIdArgs, ctx: Context) -> DeleteRuleResult:
     """Remove a saved rule, unless another saved rule runs it. Reports whether it existed."""
     if not valid_id(args.rule_id):
         return DeleteRuleResult(rule_id=args.rule_id, deleted=False, problems=[bad_id_problem(args.rule_id)])
-    dependants = await dependants_of(ctx, args.rule_id)
+    dependants, unreadable = await dependants_of(ctx, args.rule_id)
+    if unreadable:
+        return DeleteRuleResult(
+            rule_id=args.rule_id,
+            deleted=False,
+            problems=[
+                "Not deleted: these saved rules cannot be read, so it cannot be shown that none of them runs "
+                + f"'{args.rule_id}': {', '.join(unreadable)}. Delete or re-save them first."
+            ],
+        )
     if dependants:
         return DeleteRuleResult(
             rule_id=args.rule_id,

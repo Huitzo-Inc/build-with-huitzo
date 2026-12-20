@@ -1,4 +1,4 @@
-<!-- i18n-source-sha: 1bbea95a7d82242d8b7ed3b4041f9ab84ef52a8bc740d40b050450b4d1a3a947 -->
+<!-- i18n-source-sha: 7e5df6d169f211b833a8773cbda1136e012237af528dd1bd8adcb20431cbc15e -->
 <!-- Traducción revisada de README.md. No edites contenido aquí: actualiza el inglés y vuelve a generar. Ver ../../.translation/README.md. -->
 
 # Pista del motor de reglas, parte 3: rule-engine-governed
@@ -12,10 +12,10 @@ Este pack responde las cuatro, y la lección cabe en una frase: **un paso de IA 
 - **Lógica anidada.** Un veredicto es una expresión: una referencia, o `all`, `any` y `not` sobre otras expresiones.
 - **Reglas construidas a partir de reglas.** Un paso puede ejecutar otra regla guardada sobre los mismos documentos.
 - **Una instrucción de IA gobernada**, `extract-entity`. El modelo propone un valor; el código determinista lo conserva solo si el documento realmente lo contiene.
-- **Tres resultados**: `pass`, `fail` y `needs_review`. El modelo nunca puede producir un `pass` por sí solo.
-- **Versiones y un registro de auditoría.** Cada regla guardada tiene una versión y un hash de su contenido. Cada ejecución escribe un registro: qué documentos (por huella), qué versiones de reglas, cada paso y si se llamó al modelo.
+- **Tres resultados**: `pass`, `fail` y `needs_review`. Un veredicto que descansa solo en el paso de IA nunca lo decide ella: pasa a una persona.
+- **Versiones y un registro de auditoría.** Cada regla guardada tiene una versión y un hash de su contenido. Cada ejecución que se lleva a cabo escribe un registro: qué documentos (por huella), qué versiones de reglas, cada paso (huellas, no texto) y si se llamó al modelo.
 
-**Aprenderás:** cómo poner un modelo dentro de un sistema gobernado sin dejar que decida, cómo verificar la salida de un modelo con código simple, en qué se distingue un resultado de tres estados de un booleano y cómo hacer que cada ejecución sea reproducible a partir de un registro guardado.
+**Aprenderás:** cómo poner un modelo dentro de un sistema gobernado sin dejar que decida, cómo verificar la salida de un modelo con código simple, en qué se distingue un resultado de tres estados de un booleano y cómo hacer que cada ejecución sea auditable a partir de un registro guardado.
 
 **Tiempo:** unos noventa minutos.
 
@@ -33,7 +33,7 @@ pip install -e ".[dev]"
 pytest                  # pruebas sin conexión de este pack (lo que corre CI)
 ```
 
-Deberías ver doscientas veintidós pruebas en verde. Corren sin red, sin Hub y sin modelo: `ctx.llm` es un simulacro, así que cada prueba controla exactamente qué responde el "modelo", incluidas respuestas que mienten. El almacenamiento es el propio almacenamiento en memoria del SDK (`huitzo_sdk.testing`), así que las reglas guardadas y los registros de ejecución se comportan como en un Hub, incluido el alcance por tenant.
+Deberías ver doscientas sesenta y dos pruebas en verde. Corren sin red, sin Hub y sin modelo: `ctx.llm` es un simulacro, así que cada prueba controla exactamente qué responde el "modelo", incluidas respuestas que mienten. El almacenamiento es el propio almacenamiento en memoria del SDK (`huitzo_sdk.testing`), así que las reglas guardadas y los registros de ejecución se comportan como en un Hub, incluido el alcance por tenant.
 
 ## Qué hay dentro
 
@@ -56,7 +56,7 @@ pack/
     verdict.py, composition.py         árboles de veredicto anidados; reglas construidas a partir de reglas (ciclos, profundidad)
     audit.py, runtime.py               construyen el registro de la ejecución; el reloj y la fuente de ids (reemplazables en pruebas)
     registry.py, engine.py, references.py, evidence.py, store.py
-  tests/                               222 pruebas sin conexión
+  tests/                               262 pruebas sin conexión
 ```
 
 ## Qué cambió respecto a la parte 2
@@ -69,7 +69,10 @@ Todo lo que funcionaba en 09b sigue funcionando. Estos comportamientos cambiaron
 - `save-rule` devuelve `version` y `hash`. `delete-rule` se rechaza mientras otra regla guardada ejecute la que quieres borrar.
 - `load-documents` también devuelve una lista `digests` (un sha256 por archivo).
 - `run-ruleset` escribe un registro de auditoría y devuelve su `run_id`. Ahora necesita el permiso `llm:complete` y registra con nivel de auditoría `detailed`.
-- La evidencia ahora también aparece para las reglas que necesitan a una persona, no solo para las que fallaron.
+- La evidencia ahora también aparece para las reglas que necesitan a una persona, no solo para las que fallaron. Un hallazgo que llegó a través de una regla ejecutada como paso lleva `via` (la regla padre), y cada hallazgo aparece una sola vez.
+- Una regla usada en dos lugares de una misma ejecución se ejecuta una vez, y ambos lugares reciben el mismo resultado.
+- Una regla cuyo contenido guardado no coincide con su hash registrado se reporta y no se ejecuta.
+- `delete-rule` también se rechaza mientras alguna regla guardada no se pueda leer, porque entonces nada demuestra que ninguna dependa de la que quieres borrar.
 
 ## Veredictos anidados
 
@@ -112,42 +115,67 @@ Y se vuelven a revisar **al ejecutar**, porque una subregla guardada puede cambi
 Lo que la hace gobernada:
 
 1. **Una sola llamada al modelo para todo el lote**, nunca una por documento. `ctx.llm.complete(prompt=..., profile="default", schema=...)`: un perfil (el Hub decide el modelo) y un esquema Pydantic para que la respuesta sea un objeto validado. El texto que no sea una cadena no vacía nunca se envía al modelo.
-2. **El modelo solo propone.** Sus respuestas pasan por una evaluación determinista (`verify.py`) antes de que nada más las vea. Un valor se conserva solo si aparece en **el texto de ese mismo documento**. La comparación recorta los extremos, colapsa las secuencias de espacios, ignora mayúsculas y normaliza Unicode. **Los acentos siguen siendo significativos**: "Jose" no se encuentra en un texto que dice "José". Quitarlos aquí dejaría que el modelo reescribiera un nombre en silencio y aun así quedara "verificado". Compara nombres con tolerancia después, con `normalize-text`, donde la regla lo deja a la vista.
+2. **El modelo solo propone.** Sus respuestas pasan por una comprobación determinista (`verify.py`) antes de que nada más las vea. Un valor se conserva solo si es una secuencia de **palabras completas del texto de ese mismo documento**, de al menos tres caracteres. La comparación recorta los extremos, colapsa las secuencias de espacios, ignora mayúsculas y normaliza Unicode. **Los acentos siguen siendo significativos**: "Jose" no se encuentra en un texto que dice "José". Quitarlos aquí dejaría que el modelo reescribiera un nombre en silencio y aun así quedara "verificado". Compara nombres con tolerancia después, con `normalize-text`, donde la regla lo deja a la vista. Esta comprobación trata de la calidad de la evidencia. **No** es lo que mantiene seguro el veredicto: un modelo siempre puede devolver una palabra real que todos los documentos comparten. Eso se resuelve en la sección siguiente.
 3. Todo lo demás se vuelve `null`, y su índice va en `unverified`.
 4. **Nunca lanza una excepción.** Un error del modelo, un número equivocado de respuestas o una entrada que no es texto: cada índice afectado queda `unverified` y la regla sigue.
 
-El resultado es `{values, unverified, model_calls}`. `model_calls` es 0 o 1; existe para que el registro de auditoría diga si el modelo participó.
+La llamada pasa `temperature=0` (lo acepta el SDK mínimo, 1.11.0) para que el mismo texto dé la misma propuesta tantas veces como el modelo lo permita. El resultado es `{values, unverified, model_calls}`, más los datos que conserva el registro de auditoría (`profile`, `prompt_sha256`, `proposals`, `proposal_digests`). `model_calls` es 0 o 1; existe para que el registro de auditoría diga si el modelo participó.
 
 ## Tres resultados
 
-Cada reporte de regla tiene `outcome`: `pass`, `fail` o `needs_review`. La decisión vive en un solo lugar (`outcome.py`) y es esta:
+Cada reporte de regla tiene `outcome`: `pass`, `fail` o `needs_review`. La decisión vive en un solo lugar (`outcome.py`). El árbol del veredicto se evalúa en **lógica de tres valores**: verdadero, falso o *desconocido*.
 
-1. Si la ejecución no pudo completarse (falló un paso, una subregla no pudo correr): `fail`.
-2. Si algún paso **del que depende el veredicto** (directamente, a través de otros pasos o de subreglas) tiene valores sin verificar: `needs_review`. Diga lo que diga el booleano. Un veredicto falso causado solo por un valor que nadie pudo verificar no es un `fail`: no lo sabemos.
-3. En cualquier otro caso decide el veredicto booleano determinista: verdadero es `pass`, falso es `fail`.
+- Una hoja es **desconocida** cuando el paso que lee está **contaminado por IA**: es una instrucción de IA (una bandera en el registro), o alguna de sus entradas se remonta, a través de `normalize-text` y similares, a la salida de una instrucción de IA, verificada o no. La hoja `passed` de una subregla lleva el resultado de esa subregla: pass es verdadero, fail es falso, needs_review es desconocido.
+- `all` es falso si algún operando es falso, si no desconocido si alguno es desconocido, si no verdadero. `any` es verdadero si algún operando es verdadero, si no desconocido si alguno es desconocido, si no falso. `not` intercambia verdadero y falso y deja el desconocido como está.
+- El resultado es `pass` para verdadero, `fail` para falso y `needs_review` para desconocido. Una ejecución que no pudo completarse es `fail`.
 
-Dos consecuencias que vale la pena probar, y las pruebas lo hacen:
+¿Por qué no basta con revisar lo que devolvió el modelo? Porque ninguna revisión cierra el hueco. Si el modelo responde "ru" en cada carta, cada respuesta es parte de su propio texto y la comparación ve cadenas iguales. Una palabra real que todos los documentos comparten funciona igual. Por eso el veredicto nunca puede descansar solo en el modelo:
+
+| veredicto | la hoja de IA | la otra hoja | resultado |
+|---|---|---|---|
+| `any(ids-agree, ai-leaf)` | desconocida | los ids coinciden: verdadero | `pass` (deciden los ids) |
+| `any(ids-agree, ai-leaf)` | desconocida | los ids no coinciden: falso | `needs_review` |
+| `all(shape-ok, ai-leaf)` | desconocida | forma rota: falso | `fail` (decide la forma) |
+| `all(shape-ok, ai-leaf)` | desconocida | forma correcta: verdadero | `needs_review` |
+| `ai-leaf` sola | desconocida | ninguna | `needs_review`, siempre |
+
+Lo que encontró la IA no se tira. Una regla que necesita a una persona lleva `suggested`: el veredicto verdadero o falso simple, como si el modelo tuviera razón. Es una nota para quien revisa, nunca un resultado, y es nulo en `pass` y `fail`. La evidencia de un hallazgo que viene de datos derivados de IA dice "AI suggestion: letter differs from the other documents". Un valor sin verificar dice "letter: could not verify the extracted value against the document."
+
+Dos consecuencias, ambas probadas:
 
 - Una regla sin paso de IA nunca puede ser `needs_review`.
-- Un valor sin verificar en un paso que el veredicto **no** lee no cambia nada.
+- Una regla cuyo veredicto no lee el paso de IA no se ve afectada por él.
 
-El modelo nunca puede producir un `pass` por sí solo. Para aprobar, cada valor que importa debe haberse encontrado en su propio documento y luego comparado con código simple. Si el modelo inventa un nombre, copia un nombre en todos los documentos o devuelve una instrucción en lugar de un valor, lo peor que puede hacer es mandar la regla a una persona. Tampoco `not` lo disimula: `{"not": "$letter.passed"}` sobre una subregla que necesita revisión sigue siendo `needs_review`.
+El modelo nunca puede producir por sí solo un `pass` ni un `fail`. Las pruebas le dan a la regla de IA de ejemplo decenas de respuestas adversarias (cantidades equivocadas, vacías, fragmentos, palabras compartidas, ecos de instrucciones, un error del modelo) sobre documentos que difieren y documentos que coinciden, y ninguna aprueba. `not` tampoco lo disimula: `not(desconocido)` es desconocido.
 
-Para una ejecución completa, el resultado global es el peor de sus reglas: cualquier `fail` gana, luego cualquier `needs_review`, y si no `pass`. Un archivo omitido o un fallo de auditoría nunca es un aprobado. La evidencia de un documento sin verificar dice: `letter: could not verify the extracted value against the document: needs a person.`
+Para una ejecución completa, el resultado global es el peor de sus reglas: cualquier `fail` gana, luego cualquier `needs_review`, y si no `pass`. Un archivo omitido o un fallo de auditoría nunca es un aprobado.
+
+### Lo que la comprobación de texto no detecta
+
+Comprobar que un valor aparece en su documento es barato y útil, y tiene límites:
+
+- Un documento que contiene la cadena objetivo como una **instrucción inyectada** puede orientar lo que propone el modelo. El valor se encontrará, porque está en el texto.
+- Un trozo de texto real que **nombra a la entidad equivocada** (el beneficiario en lugar del titular) también se encuentra.
+- Un valor que pertenece a **otro documento** pero que también aparece en este se encuentra.
+
+Ninguno de estos casos puede provocar ya un `pass` ni un `fail`, porque todo veredicto que depende del modelo pasa a una persona con una sugerencia adjunta. Solo pueden cambiar lo que dice la sugerencia.
 
 ## Versiones y registro de auditoría
 
-`save-rule` guarda la regla con una **versión** y un **hash** (sha256 de su JSON canónico, así que el orden de las claves y el formato no importan). Guardar contenido idéntico conserva la versión; cualquier cambio la incrementa. `get-rule` y `list-rules` muestran ambos.
+`save-rule` guarda la regla con una **versión** y un **hash** (sha256 de su JSON canónico, así que el orden de las claves y el formato no importan). Guardar contenido idéntico conserva la versión; cualquier cambio la incrementa. `get-rule` y `list-rules` muestran ambos. El hash guardado se recalcula en cada lectura: una regla que ya no coincide con él se reporta y no se ejecuta. La versión de una regla padre **no** cambia cuando cambia una regla que ella ejecuta. Los `used_rules` del registro de la ejecución, con la versión y el hash exactos de cada regla usada, son lo que las fija.
 
-`run-ruleset` escribe **un registro por ejecución** en una segunda colección de tenant, `runs`, y devuelve su `run_id`. `get-run` lee uno; `list-runs` los resume, del más reciente al más antiguo. Un registro contiene:
+Cada ejecución que se lleva a cabo escribe **un registro**; `run-ruleset` lo guarda en una segunda colección de tenant, `runs`, y devuelve su `run_id`. `get-run` lee uno; `list-runs` los resume, del más reciente al más antiguo. Un registro contiene:
 
 - el id de la ejecución, la hora UTC y el prefijo de la carpeta;
 - cada documento: ruta y una huella sha256 de su contenido (JSON canónico, así que reformatear un archivo no la cambia, y editarlo sí);
 - cada regla usada, subreglas incluidas, con su versión y su hash;
-- cada paso: la instrucción, sus parámetros fijos, su salida y cuántas llamadas al modelo hizo;
+- cada paso: la instrucción, sus parámetros fijos y su salida, con cada elemento de `values` y `records` sustituido por una huella sha256 (el nulo sigue siendo nulo), conservando tal cual los campos del veredicto (`equal`, `outliers`, `missing`, `unverified`, fallos). Las listas se cortan en 200 elementos, y el registro nombra cualquier campo que cortó;
+- para el paso de IA además: la entidad pedida, el perfil, un sha256 del prompt, cuántas respuestas volvieron, una huella de cada una y qué documentos se verificaron;
 - si se llamó al modelo, el resultado de cada regla y el resultado global.
 
-Eso basta para responder al auditor: este contenido de documentos, con estas versiones exactas de las reglas, produjo esta respuesta, y el modelo participó o no.
+Eso basta para responder al auditor: este contenido de documentos, con estas versiones exactas de las reglas, produjo esta respuesta, y el modelo participó o no. Es un rastro de auditoría, no una repetición exacta: un modelo puede responder distinto la próxima vez, y por eso el registro guarda huellas de lo que propuso.
+
+**Qué contiene un registro de ejecución y qué no.** Contiene rutas de archivos, razones de fallo (rutas de campos, tipos, "differs from the other documents"), ids, versiones y hashes de reglas, y la descripción de la entidad de la regla. No contiene texto de documentos ni valores extraídos, solo huellas de ellos. Las huellas de valores cortos o adivinables (un nombre, un id) aun así las puede comprobar quien tenga una conjetura, así que trata el registro como sensible de todos modos.
 
 El id de la ejecución y el reloj son reemplazables (`runtime.py`), y así las pruebas obtienen registros deterministas. Si el registro **no se puede escribir**, la ejecución no aprueba: recibes `outcome: fail`, sin `run_id` y con un problema que lo dice. Un aprobado sin auditar es lo único que este pack se niega a producir. Una ejecución rechazada antes de correr cualquier regla (prefijo inválido, id de regla desconocido, carpeta vacía) no escribe registro.
 
@@ -173,7 +201,7 @@ Límites honestos:
 
 - Todo salvo la llamada real al modelo se prueba sin conexión. El modelo es un simulacro, y ese es el punto: la evaluación y la lógica de resultados están escritas para cumplirse con cualquier respuesta que un modelo pudiera dar. Las pruebas cubren respuestas equivocadas, inventadas, copiadas, ausentes y hostiles.
 - Para correr `extract-entity` de verdad necesitas un Hub cuyo perfil `default` se resuelva a un modelo con salida estructurada. Sin uno, una regla que lo use devuelve `needs_review` (todos los índices sin verificar), que es la respuesta segura, no un fallo.
-- Las pruebas no miden con qué frecuencia un modelo real extrae bien. Eso es una cuestión de precisión sobre tus documentos, y la respuesta solo cambia cuántas veces se le pregunta a una persona, nunca qué significa un aprobado.
+- Las pruebas no miden con qué frecuencia un modelo real extrae bien. Eso es una cuestión de precisión sobre tus documentos, y la respuesta solo cambia qué tan útil es la sugerencia, nunca qué significa un aprobado. Algunos modelos rechazan una temperatura fija; si el tuyo lo hace, quita `temperature=0` en `extract_entity.py`.
 - La verificación de `unverified` es una coincidencia exacta de texto. Un valor que el modelo reformuló o tradujo se manda a una persona, aunque fuera correcto. Es deliberado.
 
 ## Qué sigue

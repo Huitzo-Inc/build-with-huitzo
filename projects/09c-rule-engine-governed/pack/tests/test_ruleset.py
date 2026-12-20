@@ -10,7 +10,7 @@ from rule_engine_governed.commands.run_ruleset import RunRulesetArgs, run_rulese
 from rule_engine_governed.commands.seed_documents import SeedDocumentsArgs, seed_documents
 from rule_engine_governed.models import Rule, StoredRule
 from rule_engine_governed.samples import DEFAULT_PREFIX
-from rule_engine_governed.store import rules_collection
+from rule_engine_governed.store import content_hash, rules_collection
 
 BANK = f"{DEFAULT_PREFIX}bank-statement.json"
 UTILITY = f"{DEFAULT_PREFIX}utility-bill.json"
@@ -128,7 +128,7 @@ async def test_a_saved_rule_that_is_no_longer_valid_is_reported_not_crashed_on(c
     stale = Rule.model_validate(
         dict(rules.name_match, id="stale", steps=[dict(rules.name_match["steps"][0], use="gone")])
     )
-    await rules_collection(ctx).save("stale", StoredRule(rule=stale, version=1, hash="x"))
+    await rules_collection(ctx).save("stale", StoredRule(rule=stale, version=1, hash=content_hash(stale)))
     report = await _run(ctx)
     by_rule = {r.rule_id: r for r in report.rules}
     assert by_rule["stale"].passed is False and by_rule["stale"].steps == []

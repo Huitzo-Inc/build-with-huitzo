@@ -12,15 +12,17 @@ Description: Instruction. The one AI step. Pull one named entity (for example "t
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
 from huitzo_sdk import Context, command
 from pydantic import BaseModel, Field
 
-from rule_engine_governed.verify import UNVERIFIED_REASON, is_text, verify_batch
+from rule_engine_governed.verify import UNVERIFIED_REASON, digest, is_text, verify_batch
 
 MAX_ENTITY_LENGTH = 100
+PROFILE = "default"
 
 _PROMPT = (
     "You extract one named entity from each of several short texts. For every text, in the "
@@ -59,6 +61,12 @@ class ExtractEntityResult(BaseModel):
     )
     unverified: list[int] = Field(description="Indexes whose value could not be verified against the document text.")
     model_calls: int = Field(description="How many model calls this step made: 0 or 1, never one per document.")
+    profile: str = Field(default=PROFILE, description="The profile asked for. The Hub resolves it to a model.")
+    prompt_sha256: str | None = Field(default=None, description="sha256 of the prompt sent, or null if none was.")
+    proposals: int = Field(default=0, description="How many answers the model gave.")
+    proposal_digests: list[str | None] = Field(
+        default_factory=list, description="sha256 of each raw proposal per document (null when none)."
+    )
 
 
 def failing_indexes(result: ExtractEntityResult) -> list[int]:
@@ -95,18 +103,25 @@ async def extract_entity(args: ExtractEntityArgs, ctx: Context) -> ExtractEntity
         return ExtractEntityResult(values=values, unverified=unverified, model_calls=0)
 
     texts = [args.values[i].strip() for i in sendable]
+    prompt = build_prompt(args.entity, texts)
     answers: list[Any] | None = None
+    proposals = 0
     try:
-        batch = await ctx.llm.complete(
-            prompt=build_prompt(args.entity, texts),
-            profile="default",
-            schema=ExtractedBatch,
-        )
-        if len(batch.items) == len(sendable):
+        # temperature=0: the same text should give the same proposal as often as the model allows.
+        batch = await ctx.llm.complete(prompt=prompt, profile=PROFILE, temperature=0, schema=ExtractedBatch)
+        proposals = len(batch.items)
+        if proposals == len(sendable):
             answers = [None] * len(args.values)
             for slot, item in zip(sendable, batch.items, strict=True):
                 answers[slot] = item.value
     except Exception as exc:  # noqa: BLE001 - a model failure is "unverified", never a crash
         ctx.log.warning(f"extract-entity: model call failed: {type(exc).__name__}")
     values, unverified = verify_batch(args.values, answers)
-    return ExtractEntityResult(values=values, unverified=unverified, model_calls=1)
+    return ExtractEntityResult(
+        values=values,
+        unverified=unverified,
+        model_calls=1,
+        prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        proposals=proposals,
+        proposal_digests=[digest(a) if isinstance(a, str) else None for a in (answers or [])],
+    )

@@ -9,10 +9,10 @@ This pack answers all four, and the lesson is one sentence: **an AI step is just
 - **Nested logic.** A verdict is an expression: a reference, or `all`, `any` and `not` over other expressions.
 - **Rules built from rules.** A step can run another saved rule over the same documents.
 - **One governed AI instruction**, `extract-entity`. The model proposes a value; deterministic code keeps it only if the document actually contains it.
-- **Three outcomes**: `pass`, `fail` and `needs_review`. The model can never produce a `pass` on its own.
-- **Versions and an audit record.** Every saved rule has a version and a content hash. Every run writes one record: which documents (by digest), which rule versions, every step, whether the model was called.
+- **Three outcomes**: `pass`, `fail` and `needs_review`. A verdict that rests only on the AI step is never decided by it: it goes to a person.
+- **Versions and an audit record.** Every saved rule has a version and a content hash. Every run that executes writes one record: which documents (by digest), which rule versions, every step (digests, not text), whether the model was called.
 
-**You will learn:** how to put a model inside a governed system without letting it decide, how to verify model output with plain code, how a three-state result differs from a boolean, and how to make every run reproducible from a stored record.
+**You will learn:** how to put a model inside a governed system without letting it decide, how to verify model output with plain code, how a three-state result differs from a boolean, and how to make every run auditable from a stored record.
 
 **Time:** about ninety minutes.
 
@@ -30,7 +30,7 @@ pip install -e ".[dev]"
 pytest                  # offline tests for this pack (what CI runs)
 ```
 
-You should see two hundred and twenty-two passing tests. They run with no network, no Hub and no model: `ctx.llm` is a mock, so every test controls exactly what the "model" answers, including answers that lie. Storage is the SDK's own in-memory storage (`huitzo_sdk.testing`), so saved rules and run records behave as they do on a Hub, including tenant scoping.
+You should see two hundred and sixty-two passing tests. They run with no network, no Hub and no model: `ctx.llm` is a mock, so every test controls exactly what the "model" answers, including answers that lie. Storage is the SDK's own in-memory storage (`huitzo_sdk.testing`), so saved rules and run records behave as they do on a Hub, including tenant scoping.
 
 ## What is inside
 
@@ -53,7 +53,7 @@ pack/
     verdict.py, composition.py         nested verdict trees; rules built from rules (loops, depth)
     audit.py, runtime.py               build the run record; the clock and id source (replaceable in tests)
     registry.py, engine.py, references.py, evidence.py, store.py
-  tests/                               222 offline tests
+  tests/                               262 offline tests
 ```
 
 ## What changed from part 2
@@ -66,7 +66,10 @@ Everything that worked in 09b still works. These behaviours changed, on purpose:
 - `save-rule` returns `version` and `hash`. `delete-rule` is refused while another saved rule runs the one you are deleting.
 - `load-documents` also returns a `digests` list (one sha256 per file).
 - `run-ruleset` writes an audit record and returns its `run_id`. It now needs the `llm:complete` permission and logs at the `detailed` audit level.
-- Evidence now also appears for rules that need a person, not only for rules that failed.
+- Evidence now also appears for rules that need a person, not only for rules that failed. A finding that came through a rule run as a step carries `via` (the parent), and each finding appears once.
+- A rule used in two places in one run executes once, and both places get the same result.
+- A rule whose stored content does not match its recorded hash is reported and not run.
+- `delete-rule` is also refused while any saved rule cannot be read, since nothing can then show that none of them depends on it.
 
 ## Nested verdicts
 
@@ -109,44 +112,69 @@ And they are checked again at **run time**, because a saved sub-rule can change 
 What makes it governed:
 
 1. **One model call for the whole batch**, never one per document. `ctx.llm.complete(prompt=..., profile="default", schema=...)`: a profile (the Hub decides the model), and a Pydantic schema so the answer is a validated object. Text that is not a non-empty string is never sent to the model.
-2. **The model only proposes.** Its answers go through a deterministic eval (`verify.py`) before anything else sees them. A value is kept only if it appears in **that document's own text**. The comparison trims the ends, collapses runs of whitespace, case-folds, and Unicode-normalises. **Accents stay significant**: "Jose" is not found in a text that says "José". Stripping them here would let the model quietly rewrite a name and still be "verified". Compare names fairly later, with `normalize-text`, where the rule shows it.
+2. **The model only proposes.** Its answers go through a deterministic check (`verify.py`) before anything else sees them. A value is kept only if it is a run of **whole words of that document's own text**, at least three characters long. The comparison trims the ends, collapses runs of whitespace, case-folds, and Unicode-normalises. **Accents stay significant**: "Jose" is not found in a text that says "José". Stripping them here would let the model quietly rewrite a name and still be "verified". Compare names fairly later, with `normalize-text`, where the rule shows it. This check is about the quality of the evidence. It is **not** what keeps the verdict safe: a model can always return a real word that every document shares. That is handled in the next section.
 3. Anything else becomes `null`, and its index goes in `unverified`.
 4. **It never raises.** A model error, the wrong number of answers, or an input that is not text: every affected index is `unverified`, and the rule keeps going.
 
-The result is `{values, unverified, model_calls}`. `model_calls` is 0 or 1; it exists so the audit record can say whether the model was involved.
+The call passes `temperature=0` (accepted by the SDK floor, 1.11.0) so the same text gives the same proposal as often as the model allows. The result is `{values, unverified, model_calls}`, plus the facts the audit record keeps (`profile`, `prompt_sha256`, `proposals`, `proposal_digests`). `model_calls` is 0 or 1; it exists so the audit record can say whether the model was involved.
 
 ## Three outcomes
 
-Every rule report has `outcome`: `pass`, `fail` or `needs_review`. The decision lives in one place (`outcome.py`) and is this:
+Every rule report has `outcome`: `pass`, `fail` or `needs_review`. The decision lives in one place (`outcome.py`). The verdict tree is evaluated in **three-valued logic**: true, false or *unknown*.
 
-1. If the run could not complete (a step failed, a sub-rule could not run): `fail`.
-2. If any step **the verdict depends on** (directly, through other steps, or through sub-rules) has unverified values: `needs_review`. Whatever the boolean says. A false verdict caused only by a value nobody could verify is not a `fail`: we do not know.
-3. Otherwise the deterministic boolean verdict decides: true is `pass`, false is `fail`.
+- A leaf is **unknown** when the step it reads is **AI-tainted**: it is an AI instruction (one flag in the registry), or any of its inputs trace back, through `normalize-text` and the like, to an AI instruction's output, verified or not. A sub-rule's `passed` leaf carries that sub-rule's own result: pass is true, fail is false, needs_review is unknown.
+- `all` is false if any operand is false, otherwise unknown if any is unknown, otherwise true. `any` is true if any operand is true, otherwise unknown if any is unknown, otherwise false. `not` swaps true and false and leaves unknown alone.
+- The outcome is `pass` for true, `fail` for false and `needs_review` for unknown. A run that could not complete is `fail`.
 
-Two consequences worth testing, and the tests do:
+Why not just check what the model returned? Because no check can close the hole. If the model answers "ru" for every letter, each answer is part of its own text and the comparison sees equal strings. A real word every document shares works the same way. So the verdict is never allowed to rest on the model alone:
+
+| verdict | the AI leaf | the other leaf | outcome |
+|---|---|---|---|
+| `any(ids-agree, ai-leaf)` | unknown | ids agree: true | `pass` (the ids decide) |
+| `any(ids-agree, ai-leaf)` | unknown | ids disagree: false | `needs_review` |
+| `all(shape-ok, ai-leaf)` | unknown | shape broken: false | `fail` (the shape decides) |
+| `all(shape-ok, ai-leaf)` | unknown | shape fine: true | `needs_review` |
+| `ai-leaf` alone | unknown | none | `needs_review`, always |
+
+What the AI found is not thrown away. A rule that needs a person carries `suggested`: the plain true or false verdict as if the model were right. It is a note for the reviewer, never a result, and it is null for `pass` and `fail`. Evidence for a finding that came from AI-derived data reads "AI suggestion: letter differs from the other documents". An unverified value reads "letter: could not verify the extracted value against the document."
+
+Two consequences, both tested:
 
 - A rule with no AI step can never be `needs_review`.
-- An unverified value on a step the verdict does **not** read changes nothing.
+- A rule whose verdict does not read the AI step is unaffected by it.
 
-The model can never produce a `pass` by itself. To pass, every value that matters must have been found in its own document and then compared by plain code. If the model invents a name, copies one name onto every document, or returns an instruction instead of a value, the worst it can do is send the rule to a person. `not` cannot launder this either: `{"not": "$letter.passed"}` over a sub-rule that needs review is still `needs_review`.
+The model can never produce a `pass` or a `fail` by itself. The tests feed the sample AI rule dozens of adversarial answers (wrong counts, empty, fragments, shared words, injection echoes, a model error) over documents that differ and documents that agree, and none of them passes. `not` cannot launder it either: `not(unknown)` is unknown.
 
-For a run, the overall outcome is the worst of its rules: any `fail` wins, then any `needs_review`, otherwise `pass`. A skipped file or an audit failure is never a pass. Evidence for an unverified document reads: `letter: could not verify the extracted value against the document: needs a person.`
+For a run, the overall outcome is the worst of its rules: any `fail` wins, then any `needs_review`, otherwise `pass`. A skipped file or an audit failure is never a pass.
+
+### What the text check cannot catch
+
+The check that a value appears in its document is cheap and useful, and it is limited:
+
+- A document that contains the target string as an **injected instruction** can steer what the model proposes. The value will be found, because it is in the text.
+- A real piece of text that **names the wrong entity** (the beneficiary instead of the holder) is found too.
+- A value that belongs to **another document** but also appears in this one is found.
+
+None of these can cause a `pass` or a `fail` any more, because every verdict that depends on the model goes to a person with a suggestion attached. They can only change what the suggestion says.
 
 ## Versions and the audit record
 
-`save-rule` stores the rule with a **version** and a **hash** (sha256 of its canonical JSON, so key order and formatting do not matter). Saving identical content keeps the version; any change bumps it. `get-rule` and `list-rules` show both.
+`save-rule` stores the rule with a **version** and a **hash** (sha256 of its canonical JSON, so key order and formatting do not matter). Saving identical content keeps the version; any change bumps it. `get-rule` and `list-rules` show both. The stored hash is recomputed on every load: a rule that no longer matches it is reported and not run. A parent rule's version does **not** change when a rule it runs changes. The run record's `used_rules`, with the exact version and hash of every rule used, is what pins them.
 
-`run-ruleset` writes **one record per run** into a second tenant collection, `runs`, and returns its `run_id`. `get-run` reads one back; `list-runs` summarises them, newest first. A record holds:
+Every run that executes writes **one record**; `run-ruleset` puts it into a second tenant collection, `runs`, and returns its `run_id`. `get-run` reads one back; `list-runs` summarises them, newest first. A record holds:
 
 - the run id, the UTC time, and the folder prefix;
 - every document: path and a sha256 digest of its content (canonical JSON, so reformatting a file does not change it, and editing it does);
 - every rule used, including sub-rules, with its version and hash;
-- every step: the instruction, its fixed parameters, its output, and how many model calls it made;
+- every step: the instruction, its fixed parameters, and its output with every `values` and `records` item replaced by a sha256 digest (null stays null), keeping the verdict fields (`equal`, `outliers`, `missing`, `unverified`, failures) as they are. Lists are cut at 200 items, and the record names any field it cut;
+- for the AI step also: the entity asked for, the profile, a sha256 of the prompt, how many answers came back, a digest of each, and which documents were verified;
 - whether the model was called at all, each rule's outcome, and the overall outcome.
 
-That is enough to answer the auditor: this document content, under these exact rule versions, produced this answer, and the model was or was not involved.
+That is enough to answer the auditor: this document content, under these exact rule versions, produced this answer, and the model was or was not involved. It is an audit trail, not a replay: a model may answer differently next time, which is why the record keeps digests of what it proposed.
 
-The run id and the clock are replaceable (`runtime.py`), which is how the tests get deterministic records. If the record **cannot be written**, the run does not pass: you get `outcome: fail`, no `run_id`, and a problem that says so. An unaudited pass is the one thing this pack refuses to produce. A run that is refused before any rule executes (a bad prefix, an unknown rule id, an empty folder) writes no record.
+**What a run record holds, and what it does not.** It holds file paths, failure reasons (field paths, types, "differs from the other documents"), rule ids, versions and hashes, and the entity description from the rule. It holds no document text and no extracted value, only digests of them. Digests of short or guessable values (a name, an id) can still be tested by anyone who has a guess, so treat the record as sensitive anyway.
+
+The run id and the clock are replaceable (`runtime.py`), which is how the tests get deterministic records. If the record **cannot be written**, the run does not pass: you get `outcome: fail`, no `run_id`, and a problem that says so. An unaudited pass is the one thing this pack refuses to produce. A run that is refused before anything executes (a bad prefix, an unknown rule id, an empty folder) writes no record.
 
 ## The manifest and the Policy Card
 
@@ -170,7 +198,7 @@ Honest limits:
 
 - Everything except the real model call is tested offline. The model is a mock, which is the point: the eval and the outcome logic are written to hold for any answer a model could give. The tests cover answers that are wrong, made up, copied, missing and hostile.
 - To run `extract-entity` for real you need a Hub whose `default` profile resolves to a model that supports structured output. Without one, a rule that uses it comes back `needs_review` (every index unverified), which is the safe answer, not a crash.
-- The tests do not measure how often a real model extracts correctly. That is an accuracy question for your documents, and the answer only changes how often a person is asked, never what a pass means.
+- The tests do not measure how often a real model extracts correctly. That is an accuracy question for your documents, and the answer only changes how useful the suggestion is, never what a pass means. Some models reject a fixed temperature; if yours does, remove `temperature=0` in `extract_entity.py`.
 - The `unverified` check is exact text matching. A value the model reworded or translated is sent to a person, even if it was right. That is deliberate.
 
 ## What's next

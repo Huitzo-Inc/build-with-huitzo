@@ -102,6 +102,13 @@ class RuleReport(BaseModel):
     failing_documents: list[int] = Field(
         description="Indexes of documents flagged by any step (missing, outlier, shape failure or unverified)."
     )
+    suggested: bool | None = Field(
+        default=None,
+        description=(
+            "Only when the outcome is needs_review: the plain true/false verdict if the AI step is believed. "
+            "A suggestion for the reviewer, never a result."
+        ),
+    )
     unverified_documents: list[int] = Field(
         default_factory=list, description="Indexes whose AI-extracted value could not be checked against the text."
     )
@@ -120,6 +127,9 @@ class Evidence(BaseModel):
     rule_id: str
     step_id: str
     problem: str
+    via: str | None = Field(
+        default=None, description="Set when the finding comes from a rule run as a step of this one."
+    )
 
 
 class RulesetReport(BaseModel):
@@ -147,13 +157,26 @@ class AuditRuleUse(BaseModel):
     hash: str | None
 
 
+class AuditAI(BaseModel):
+    """What an AI step asked and what came back, as digests. Never the text or the values."""
+
+    entity: str
+    profile: str
+    prompt_sha256: str | None
+    proposals: int
+    proposal_digests: list[str | None]
+    verified_indexes: list[int]
+
+
 class AuditStep(BaseModel):
     rule_id: str
     step_id: str
     use: str
     fixed_parameters: dict[str, Any]
-    output: dict[str, Any]
+    output: dict[str, Any] = Field(description="Verdict-relevant fields as they are; values and records as digests.")
+    capped: list[str] = Field(default_factory=list, description="Output lists cut to the record's list cap.")
     model_calls: int
+    ai: AuditAI | None = None
 
 
 class AuditRule(BaseModel):

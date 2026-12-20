@@ -8,7 +8,7 @@ from rule_engine_governed.commands.rules import RuleIdArgs, SaveRuleArgs, delete
 from rule_engine_governed.commands.run_ruleset import RunRulesetArgs, run_ruleset
 from rule_engine_governed.composition import MAX_RULE_DEPTH
 from rule_engine_governed.models import StoredRule
-from rule_engine_governed.store import rules_collection
+from rule_engine_governed.store import content_hash, rules_collection
 
 
 def composed(rule_id, *used, verdict=None):
@@ -152,7 +152,7 @@ async def test_a_sub_rule_changed_into_a_broken_rule_is_reported_at_run(ctx, wor
     stored = await rules_collection(ctx).get("name-match")
     assert stored is not None
     stale = stored.rule.model_copy(update={"steps": [stored.rule.steps[0].model_validate(broken)]})
-    await rules_collection(ctx).save("name-match", StoredRule(rule=stale, version=2, hash="x"))
+    await rules_collection(ctx).save("name-match", StoredRule(rule=stale, version=2, hash=content_hash(stale)))
     report = await run(ctx, world, docs.match, "identity")
     assert report.passed is False
     assert any("no longer valid" in p and "unknown instruction 'gone'" in p for p in report.problems)

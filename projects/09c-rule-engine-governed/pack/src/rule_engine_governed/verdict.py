@@ -38,15 +38,28 @@ def empty_operators(expr: Expr) -> int:
     return own + sum(empty_operators(c) for c in _children(expr))
 
 
-def evaluate(expr: Expr, leaf: Callable[[str], bool]) -> bool:
+def evaluate(expr: Expr, leaf: Callable[[str], bool | None]) -> bool | None:
+    """Three-valued (Kleene) evaluation: True, False, or None for unknown.
+
+    all: false if any false, else unknown if any unknown, else true.
+    any: true if any true, else unknown if any unknown, else false.
+    not: swaps true and false; unknown stays unknown.
+    """
     if isinstance(expr, str):
         return leaf(expr)
     if expr.all_ is not None:
-        return all(evaluate(c, leaf) for c in expr.all_)
+        results = [evaluate(c, leaf) for c in expr.all_]
+        if False in results:
+            return False
+        return None if None in results else True
     if expr.any_ is not None:
-        return any(evaluate(c, leaf) for c in expr.any_)
+        results = [evaluate(c, leaf) for c in expr.any_]
+        if True in results:
+            return True
+        return None if None in results else False
     assert expr.not_ is not None
-    return not evaluate(expr.not_, leaf)
+    inner = evaluate(expr.not_, leaf)
+    return None if inner is None else not inner
 
 
 def _children(node: object) -> list[Expr]:

@@ -19,8 +19,8 @@ from rule_engine_governed.composition import (
     RULE_STEP_FIELDS,
     composition_problems,
 )
-from rule_engine_governed.models import Rule, RuleReport, Step, StepRecord
-from rule_engine_governed.outcome import decide_outcome, verdict_dependencies
+from rule_engine_governed.models import Outcome, Rule, RuleReport, Step, StepRecord
+from rule_engine_governed.outcome import ai_tainted_steps, decide_outcome, verdict_dependencies
 from rule_engine_governed.references import (
     DOCUMENTS,
     MAX_ID_LENGTH,
@@ -105,7 +105,9 @@ def _check_rule_step(step: Step, known: Mapping[str, Rule]) -> list[str]:
     if not valid_id(step.rule):
         problems.append(f"{where}: '{_shown(step.rule)}' is not a valid rule id.")
     elif step.rule not in known:
-        problems.append(f"{where}: no saved rule '{step.rule}' (it is missing or can no longer be read).")
+        problems.append(
+            f"{where}: no saved rule '{step.rule}' (it is missing, unreadable, or failed its integrity check)."
+        )
     return problems
 
 
@@ -255,8 +257,8 @@ def refused(rule_id: str, problems: list[str]) -> RuleReport:
     return RuleReport(rule_id=rule_id, outcome="fail", passed=False, steps=[], failing_documents=[], problems=problems)
 
 
-def _leaf(outputs: dict[str, dict[str, Any]]) -> Callable[[str], bool]:
-    def read(text: str) -> bool:
+def _plain_leaf(outputs: dict[str, dict[str, Any]]) -> Callable[[str], bool | None]:
+    def read(text: str) -> bool | None:
         ref = parse_reference(text)
         assert ref is not None and ref.field is not None
         return outputs[ref.step][ref.field] is True
@@ -265,8 +267,29 @@ def _leaf(outputs: dict[str, dict[str, Any]]) -> Callable[[str], bool]:
 
 
 def verdict_of(rule: Rule, outputs: dict[str, dict[str, Any]]) -> bool:
-    """Evaluate the verdict expression over step outputs."""
-    return evaluate(rule.verdict, _leaf(outputs))
+    """The plain two-valued verdict over step outputs, as if every AI answer were right."""
+    return evaluate(rule.verdict, _plain_leaf(outputs)) is True
+
+
+def _tri_leaf(
+    rule: Rule, outputs: dict[str, dict[str, Any]], tainted: set[str], sub_outcomes: dict[str, Outcome]
+) -> Callable[[str], bool | None]:
+    """A leaf in three-valued logic: unknown when it reads an AI-tainted step or an unsure sub-rule."""
+    kinds = {s.id: s.use for s in rule.steps}
+
+    def read(text: str) -> bool | None:
+        ref = parse_reference(text)
+        assert ref is not None and ref.field is not None
+        if kinds[ref.step] == RULE_STEP:
+            outcome = sub_outcomes[ref.step]
+            if ref.field == "needs_review":
+                return outcome == "needs_review"
+            return None if outcome == "needs_review" else outcome == "pass"
+        if ref.step in tainted:
+            return None
+        return outputs[ref.step][ref.field] is True
+
+    return read
 
 
 Meta = Mapping[str, tuple[int, str]]
@@ -278,31 +301,41 @@ async def run_steps(
     execute: Execute,
     known: Mapping[str, Rule] | None = None,
     meta: Meta | None = None,
+    cache: dict[str, RuleReport] | None = None,
 ) -> RuleReport:
     """Run a validated rule one step at a time. One dispatch per instruction step, whatever the batch size.
 
     A 'rule' step runs the saved rule it names over the same documents, with its own steps
     dispatched as usual. `known` is the snapshot of saved rules the run uses; `meta` maps a rule id
-    to its (version, hash) so reports can carry them.
+    to its (version, hash) so reports can carry them. `cache` holds the reports already computed in this
+    run, by rule id: a rule used in two places runs once, so the model cannot answer twice differently.
     """
     known = known or {}
+    cache = cache if cache is not None else {}
+    if rule.id in cache:
+        return cache[rule.id]
     outputs: dict[str, dict[str, Any]] = {}
     records: list[StepRecord] = []
     problems: list[str] = []
     carriers: set[str] = set()  # steps whose result holds values that could not be verified
     unverified: set[int] = set()
     by_step_unverified: dict[str, list[int]] = {}
+    sub_outcomes: dict[str, Outcome] = {}
+    plain_outputs: dict[str, dict[str, Any]] = {}
     for step in rule.steps:
         started = perf_counter()
         sub_report: RuleReport | None = None
         try:
             if step.use == RULE_STEP:
                 assert step.rule is not None
-                sub_report = await _run_sub_rule(step.rule, documents, execute, known, meta)
+                sub_report = await _run_sub_rule(step.rule, documents, execute, known, meta, cache)
                 if sub_report.problems:
                     raise _SubRuleFailed(step.rule, sub_report.problems)
                 output = {"passed": sub_report.passed, "needs_review": sub_report.outcome == "needs_review"}
                 step_unverified = sub_report.unverified_documents
+                sub_outcomes[step.id] = sub_report.outcome
+                believed = sub_report.suggested if sub_report.outcome == "needs_review" else sub_report.passed
+                plain = {"passed": believed is True, "needs_review": output["needs_review"]}
                 calls = 0
             else:
                 instruction = INSTRUCTIONS[step.use]
@@ -311,6 +344,7 @@ async def run_steps(
                 result = instruction.result_model.model_validate(raw)
                 output = result.model_dump()
                 step_unverified = instruction.unverified(result)
+                plain = output
                 calls = int(output.get("model_calls", 0))
         except Exception as exc:  # noqa: BLE001 - any failure becomes a report line
             records.append(
@@ -326,6 +360,7 @@ async def run_steps(
             problems.append(f"Step '{step.id}' ({step.rule or step.use}) failed: {type(exc).__name__}: {exc}")
             break
         outputs[step.id] = output
+        plain_outputs[step.id] = plain
         by_step_unverified[step.id] = list(step_unverified)
         if step_unverified:
             carriers.add(step.id)
@@ -341,22 +376,20 @@ async def run_steps(
             )
         )
     complete = not problems
-    depends_on_unverified = False
-    if complete:
-        needed = verdict_dependencies(rule)
-        depends_on_unverified = bool(carriers & needed)
-        for step_id in carriers & needed:
-            unverified.update(by_step_unverified[step_id])
-    outcome = decide_outcome(
-        complete=complete,
-        verdict=complete and verdict_of(rule, outputs),
-        depends_on_unverified=depends_on_unverified,
+    needed = verdict_dependencies(rule)
+    for step_id in carriers & needed if complete else set():
+        unverified.update(by_step_unverified[step_id])
+    verdict = (
+        evaluate(rule.verdict, _tri_leaf(rule, outputs, ai_tainted_steps(rule), sub_outcomes)) if complete else False
     )
+    outcome = decide_outcome(complete=complete, verdict=verdict)
+    suggested = evaluate(rule.verdict, _plain_leaf(plain_outputs)) is True if outcome == "needs_review" else None
     version, digest = (meta or {}).get(rule.id, (None, None))
-    return RuleReport(
+    report = RuleReport(
         rule_id=rule.id,
         outcome=outcome,
         passed=outcome == "pass",
+        suggested=suggested,
         steps=records,
         failing_documents=failing_documents(rule, records),
         unverified_documents=sorted(unverified),
@@ -364,6 +397,8 @@ async def run_steps(
         version=version,
         hash=digest,
     )
+    cache[rule.id] = report
+    return report
 
 
 class _SubRuleFailed(Exception):
@@ -377,6 +412,7 @@ async def _run_sub_rule(
     execute: Execute,
     known: Mapping[str, Rule],
     meta: Meta | None,
+    cache: dict[str, RuleReport],
 ) -> RuleReport:
     """Run a saved rule as a step. Re-checks it first: it may have changed since the parent was saved."""
     sub = known.get(rule_id)
@@ -385,7 +421,7 @@ async def _run_sub_rule(
     problems = validate_rule(sub, known)
     if problems:
         return refused(rule_id, [f"Saved rule is no longer valid: {p}" for p in problems])
-    return await run_steps(sub, documents, execute, known, meta)
+    return await run_steps(sub, documents, execute, known, meta, cache)
 
 
 __all__ = ["MAX_RULE_DEPTH", "Execute", "build_args", "preflight", "refused", "run_steps", "validate_rule"]

@@ -3,7 +3,10 @@ Module: rule_engine_governed.verify
 Description: The deterministic eval for an AI-extracted value. Pure Python, no model.
 
             A value the model returns is kept only if it appears in the text of its own
-            document. How the comparison works, stated once:
+            document, as whole words and at least three characters. This is evidence quality,
+            NOT the safety mechanism: a model can always return a real word that every document
+            shares. Safety is in `outcome.py` (a verdict that rests on an AI step is never a pass).
+            How the comparison works, stated once:
 
               - trim the ends, collapse every run of whitespace to one space, case-fold;
               - Unicode-normalise (NFC), so "é" typed as one character or as e + accent matches;
@@ -16,13 +19,23 @@ Description: The deterministic eval for an AI-extracted value. Pure Python, no m
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unicodedata
 from typing import Any
 
 _SPACES = re.compile(r"\s+")
 
-UNVERIFIED_REASON = "could not verify the extracted value against the document: needs a person"
+UNVERIFIED_REASON = "could not verify the extracted value against the document"
+MIN_VALUE_LENGTH = 3
+_WORDS = re.compile(r"\w+")
+
+
+def digest(value: Any) -> str:
+    """sha256 of a value in canonical JSON. The one digest used for everything the record keeps."""
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def fold(text: str) -> str:
@@ -36,11 +49,21 @@ def is_text(value: Any) -> bool:
 
 
 def appears_in(candidate: Any, source: str) -> bool:
-    """True when the candidate, folded, is a non-empty piece of the folded source."""
+    """True when the candidate is a run of WHOLE words of the source, at least three characters long.
+
+    "ru" is not found in "Ruiz", and "e" is found nowhere. Words are runs of letters and digits, so
+    punctuation around a name does not matter.
+    """
     if not isinstance(candidate, str):
         return False
     needle = fold(candidate)
-    return bool(needle) and needle in fold(source)
+    if len(needle) < MIN_VALUE_LENGTH:
+        return False
+    wanted = _WORDS.findall(needle)
+    have = _WORDS.findall(fold(source))
+    if not wanted:
+        return False
+    return any(have[i : i + len(wanted)] == wanted for i in range(len(have) - len(wanted) + 1))
 
 
 def verify_batch(sources: list[Any], candidates: list[Any] | None) -> tuple[list[str | None], list[int]]:
