@@ -1,0 +1,50 @@
+# In a real pack this file is generated from huitzo.yaml by `huitzo pack sync`.
+# It is committed here so the example is self-contained and CI can install it.
+[project]
+name = "rule-engine-governed"
+version = "0.1.0"
+description = "A governed rule engine: nested logic, rules built from rules, one checked AI instruction, three outcomes, and an audit record per run."
+requires-python = ">=3.11"
+# 1.11.0 is the first release with state collections (ctx.storage.collection) and args_schema.
+dependencies = ["huitzo-sdk>=1.11.0"]
+authors = [{ name = "Huitzo" }]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "pytest-asyncio>=0.23", "mypy>=1.0", "ruff>=0.1"]
+
+[project.entry-points."huitzo.commands"]
+"@reef/rule-engine-governed/get-field" = "rule_engine_governed.commands.get_field:get_field"
+"@reef/rule-engine-governed/texts-equal" = "rule_engine_governed.commands.texts_equal:texts_equal"
+"@reef/rule-engine-governed/validate-shape" = "rule_engine_governed.commands.validate_shape:validate_shape"
+"@reef/rule-engine-governed/normalize-text" = "rule_engine_governed.commands.normalize_text:normalize_text"
+"@reef/rule-engine-governed/extract-entity" = "rule_engine_governed.commands.extract_entity:extract_entity"
+"@reef/rule-engine-governed/seed-documents" = "rule_engine_governed.commands.seed_documents:seed_documents"
+"@reef/rule-engine-governed/load-documents" = "rule_engine_governed.commands.load_documents:load_documents"
+"@reef/rule-engine-governed/save-rule" = "rule_engine_governed.commands.rules:save_rule"
+"@reef/rule-engine-governed/list-rules" = "rule_engine_governed.commands.rules:list_rules"
+"@reef/rule-engine-governed/get-rule" = "rule_engine_governed.commands.rules:get_rule"
+"@reef/rule-engine-governed/delete-rule" = "rule_engine_governed.commands.rules:delete_rule"
+"@reef/rule-engine-governed/list-instructions" = "rule_engine_governed.commands.list_instructions:list_instructions"
+"@reef/rule-engine-governed/run-ruleset" = "rule_engine_governed.commands.run_ruleset:run_ruleset"
+"@reef/rule-engine-governed/get-run" = "rule_engine_governed.commands.runs:get_run"
+"@reef/rule-engine-governed/list-runs" = "rule_engine_governed.commands.runs:list_runs"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+sources = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120

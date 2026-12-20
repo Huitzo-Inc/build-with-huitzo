@@ -154,11 +154,11 @@ A verdict is either one reference or a flat combination of references:
 "verdict": {"any": ["$same-name.equal", "$same-id.equal"]}
 ```
 
-Every reference must be a boolean field, and all of them are checked before the rule is saved or run. Nesting and `not` are not here: they arrive in 09c.
+Every reference must be a boolean field, and all of them are checked before the rule is saved or run. Nesting and `not` are not here: they arrive in [09c](../09c-rule-engine-governed).
 
 ## What's next
 
-**09c** is coming next: nested logic (groups inside groups, and `not`) and a governed AI instruction, so a model can be one step in a rule without owning the verdict.
+**[09c](../09c-rule-engine-governed)** is next: nested logic (groups inside groups, and `not`), rules built from rules, and a governed AI instruction, so a model can be one step in a rule without owning the verdict.
 
 ## Run it for real
 

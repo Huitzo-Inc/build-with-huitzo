@@ -1,0 +1,11 @@
+{
+  "id": "both-checks",
+  "description": "The holder name and the holder id are each the same on every document",
+  "steps": [
+    {"id": "names", "use": "get-field", "with": {"path": "holder.name"}, "input": {"records": "$documents"}},
+    {"id": "ids", "use": "get-field", "with": {"path": "holder.id"}, "input": {"records": "$documents"}},
+    {"id": "same-name", "use": "texts-equal", "input": {"values": "$names.values"}},
+    {"id": "same-id", "use": "texts-equal", "input": {"values": "$ids.values"}}
+  ],
+  "verdict": {"all": ["$same-name.equal", "$same-id.equal"]}
+}

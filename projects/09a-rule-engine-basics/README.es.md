@@ -1,4 +1,4 @@
-<!-- i18n-source-sha: 64c7d030ad8021f2dbb13243412e682e1f3d4d3af11a8a5b94f90ed822bcab4c -->
+<!-- i18n-source-sha: 928e2fac3a9418cf812adfc2057a1ba32207199b3aadc0127f94dcb7d7ff7e88 -->
 <!-- Traducción revisada de README.md. No edites contenido aquí: actualiza el inglés y vuelve a generar. Ver ../../.translation/README.md. -->
 
 # Pista del motor de reglas, parte 1: rule-engine-basics
@@ -194,7 +194,7 @@ Un despacho mediante `ctx.commands.execute` no es gratis: en un Hub alojado cada
 Este peldaño corre una regla que tú le entregas. Dos seguimientos:
 
 - **[09b](../09b-rule-engine-documents):** documentos y reglas guardadas, para que las reglas vivan en la plataforma y las corras por nombre.
-- **09c** (viene a continuación): lógica anidada (grupos dentro de grupos, y `not`) y una instrucción de IA gobernada, para que un modelo pueda ser un paso de una regla sin ser dueño del veredicto.
+- **[09c](../09c-rule-engine-governed):** lógica anidada (grupos dentro de grupos, y `not`), reglas construidas a partir de reglas y una instrucción de IA gobernada, para que un modelo pueda ser un paso de una regla sin ser dueño del veredicto.
 
 ## Córrelo de verdad
 

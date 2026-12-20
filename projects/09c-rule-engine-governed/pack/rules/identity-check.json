@@ -1,0 +1,47 @@
+{
+  "id": "identity-check",
+  "description": "Composed: the structured name matches, and either the letter name matches too or the ids agree, and the shape is not broken",
+  "steps": [
+    {
+      "id": "structured",
+      "use": "rule",
+      "rule": "name-match"
+    },
+    {
+      "id": "letter",
+      "use": "rule",
+      "rule": "letter-name-match"
+    },
+    {
+      "id": "ids",
+      "use": "get-field",
+      "with": {
+        "path": "holder.id"
+      },
+      "input": {
+        "records": "$documents"
+      }
+    },
+    {
+      "id": "same-id",
+      "use": "texts-equal",
+      "input": {
+        "values": "$ids.values"
+      }
+    }
+  ],
+  "verdict": {
+    "all": [
+      "$structured.passed",
+      {
+        "any": [
+          "$letter.passed",
+          "$same-id.equal"
+        ]
+      },
+      {
+        "not": "$letter.needs_review"
+      }
+    ]
+  }
+}

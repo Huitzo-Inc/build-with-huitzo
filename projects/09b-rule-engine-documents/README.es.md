@@ -1,4 +1,4 @@
-<!-- i18n-source-sha: ae5fd5bbb6289e66ef44e2a39bbfecbca2ce218f943128adb6bb99c6bb2a8380 -->
+<!-- i18n-source-sha: d816ec618487c285cda20ebfdfdba77c60d63e66b8974a8b5cb2c8da5290c237 -->
 <!-- Traducción revisada de README.md. No edites contenido aquí: actualiza el inglés y vuelve a generar. Ver ../../.translation/README.md. -->
 
 # Pista del motor de reglas, parte 2: rule-engine-documents
@@ -157,11 +157,11 @@ Un veredicto es una sola referencia o una combinación plana de referencias:
 "verdict": {"any": ["$same-name.equal", "$same-id.equal"]}
 ```
 
-Cada referencia debe ser un campo booleano, y todas se revisan antes de guardar o correr la regla. El anidamiento y `not` no están aquí: llegan en 09c.
+Cada referencia debe ser un campo booleano, y todas se revisan antes de guardar o correr la regla. El anidamiento y `not` no están aquí: llegan en [09c](../09c-rule-engine-governed).
 
 ## Qué sigue
 
-**09c** viene a continuación: lógica anidada (grupos dentro de grupos, y `not`) y una instrucción de IA gobernada, para que un modelo pueda ser un paso de una regla sin ser dueño del veredicto.
+**[09c](../09c-rule-engine-governed)** es lo siguiente: lógica anidada (grupos dentro de grupos, y `not`), reglas construidas a partir de reglas y una instrucción de IA gobernada, para que un modelo pueda ser un paso de una regla sin ser dueño del veredicto.
 
 ## Córrelo de verdad
 

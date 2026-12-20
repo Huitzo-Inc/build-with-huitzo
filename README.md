@@ -143,6 +143,7 @@ A short track on building a generic, expandable rule engine: small parametrized 
 |------|---------|---------------------|----------------|
 | **09a** | [`09a-rule-engine-basics`](./projects/09a-rule-engine-basics) | Three batch instructions and two orchestrators that run any rule given as JSON, by dispatching commands or by compiling a runtime pipeline. | A new check is data, not code: the rule is validated before anything runs, and the cost grows with the steps, never the documents. |
 | **09b** | [`09b-rule-engine-documents`](./projects/09b-rule-engine-documents) | Documents from file storage, rules saved per tenant, a catalogue of instructions, and a ruleset run that returns per-file evidence. | Saved rules are per-tenant data: invalid ones are refused at save time, and a run answers with files and reasons, not indexes. |
+| **09c** | [`09c-rule-engine-governed`](./projects/09c-rule-engine-governed) | Nested verdict logic, rules built from rules, one governed AI instruction, a three-state outcome, and an audit record for every run. | An AI step is just another instruction: the model proposes, plain code verifies, and a pass can never come from the model alone. |
 
 ## Run on your own Hub
 

@@ -191,7 +191,7 @@ A dispatch through `ctx.commands.execute` is not free: on a hosted Hub each one 
 This rung runs a rule you hand it. Two follow-ups:
 
 - **[09b](../09b-rule-engine-documents):** documents and saved rules, so rules live on the platform and you run them by name.
-- **09c** (coming next): nested logic (groups inside groups, and `not`) and a governed AI instruction, so a model can be one step in a rule without owning the verdict.
+- **[09c](../09c-rule-engine-governed):** nested logic (groups inside groups, and `not`), rules built from rules, and a governed AI instruction, so a model can be one step in a rule without owning the verdict.
 
 ## Run it for real
 
