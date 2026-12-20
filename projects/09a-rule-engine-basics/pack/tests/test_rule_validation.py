@@ -162,3 +162,18 @@ async def test_a_bad_step_id_is_refused(ctx, rules, docs):
     rule = _mutated(rules.name_match, lambda r: r["steps"][0].update(id="documents"))
     report = await _refused(ctx, rule, docs.match)
     assert any("not 'documents'" in p for p in report.problems)
+
+
+async def test_an_unknown_instruction_reports_only_its_own_problem(ctx, rules, docs):
+    rule = _mutated(
+        rules.name_match, lambda r: (r["steps"][0].update(use="send-email"), r.update(verdict="$names.equal"))
+    )
+    report = await _refused(ctx, rule, docs.match)
+    assert len(report.problems) == 1
+    assert "unknown instruction 'send-email'" in report.problems[0]
+
+
+async def test_a_duplicate_step_id_reports_only_the_duplicate(ctx, rules, docs):
+    rule = _mutated(rules.name_match, lambda r: (r["steps"][1].update(id="names"), r.update(verdict="$names.equal")))
+    report = await _refused(ctx, rule, docs.match)
+    assert report.problems == ["Step 'names': duplicate step id."]

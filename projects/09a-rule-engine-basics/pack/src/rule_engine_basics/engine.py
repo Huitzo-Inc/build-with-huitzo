@@ -46,7 +46,11 @@ def validate_rule(rule: Rule) -> list[str]:
         if not ID_PATTERN.match(step.id) or step.id == DOCUMENTS:
             problems.append(f"{where}: the id must be lower-case letters, digits, '-' or '_', and not 'documents'.")
         if step.id in seen:
+            # The root problem, reported once. Later references to this id are ambiguous,
+            # so they are not checked (seen is blanked below, like an unknown instruction).
             problems.append(f"{where}: duplicate step id.")
+            seen[step.id] = ""
+            continue
         instruction = INSTRUCTIONS.get(step.use)
         if instruction is None:
             known = ", ".join(sorted(INSTRUCTIONS))

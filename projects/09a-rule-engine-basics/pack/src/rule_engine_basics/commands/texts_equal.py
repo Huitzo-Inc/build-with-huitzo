@@ -13,18 +13,29 @@ from pydantic import BaseModel, Field
 
 
 class TextsEqualArgs(BaseModel):
-    values: list[Any] = Field(description="The values to compare. A null is never equal to anything.")
+    values: list[Any] = Field(
+        description="The values to compare. Only strings and numbers are compared; anything else is never equal."
+    )
     case_sensitive: bool = Field(default=False, description="Keep case when comparing.")
 
 
 class TextsEqualResult(BaseModel):
-    equal: bool = Field(description="True when no value is null and every value is the same after normalising.")
+    equal: bool = Field(
+        description="True when every value is text or a number and every value is the same after normalising."
+    )
     values: list[str] = Field(description="The normalised values, in input order.")
     outliers: list[int] = Field(description="Indexes that differ from the most common value.")
 
 
+def comparable(value: Any) -> bool:
+    """Only strings and numbers can be compared as text. Null, booleans, objects and arrays cannot."""
+    return isinstance(value, (str, int, float)) and not isinstance(value, bool)
+
+
 def normalise(value: Any, case_sensitive: bool) -> str:
-    text = "" if value is None else str(value).strip()
+    if not comparable(value):
+        return ""
+    text = str(value).strip()
     return text if case_sensitive else text.lower()
 
 
@@ -36,9 +47,10 @@ def failing_indexes(result: TextsEqualResult) -> list[int]:
 async def texts_equal(args: TextsEqualArgs, ctx: Context) -> TextsEqualResult:
     """Compare a batch of values as text and name the ones that disagree."""
     normalised = [normalise(v, args.case_sensitive) for v in args.values]
-    # A null (a missing field) is never equal to anything: it is always an outlier.
-    present = [i for i, v in enumerate(args.values) if v is not None]
-    outliers = [i for i, v in enumerate(args.values) if v is None]
+    # A value that is not text or a number (a missing field included) is never equal to
+    # anything: it is always an outlier.
+    present = [i for i, v in enumerate(args.values) if comparable(v)]
+    outliers = [i for i, v in enumerate(args.values) if not comparable(v)]
     if present:
         majority = Counter(normalised[i] for i in present).most_common(1)[0][0]
         outliers += [i for i in present if normalised[i] != majority]

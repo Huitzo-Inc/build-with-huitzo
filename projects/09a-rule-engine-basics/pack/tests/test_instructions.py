@@ -102,3 +102,14 @@ async def test_validate_shape_does_not_count_a_boolean_as_a_number(ctx):
 def test_validate_shape_rejects_an_unknown_type_name():
     with pytest.raises(ValidationError):
         ValidateShapeArgs(records=[], required={"a": "integer"})
+
+
+async def test_texts_equal_compares_only_strings_and_numbers(ctx):
+    result = await texts_equal(TextsEqualArgs(values=["1", 1, 1.0, "1.0"]), ctx)
+    assert result.values == ["1", "1", "1.0", "1.0"]
+    for odd in (True, {"a": 1}, [1]):
+        flagged = await texts_equal(TextsEqualArgs(values=["1", odd, "1"]), ctx)
+        assert flagged.equal is False
+        assert flagged.outliers == [1]
+        assert flagged.values[1] == ""
+    assert (await texts_equal(TextsEqualArgs(values=[True, True]), ctx)).equal is False

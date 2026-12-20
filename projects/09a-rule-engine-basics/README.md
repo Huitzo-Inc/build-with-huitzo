@@ -10,7 +10,7 @@ The model that makes it click is a processor:
 
 - **The instruction set** is a few small, parametrized commands: `get-field`, `texts-equal`, `validate-shape`. Each does one thing and knows nothing about any rule.
 - **A rule is a program**, written as data: which instructions to run, in what order, wired to what, and which boolean field is the answer.
-- **The control unit** is one orchestrator command, `run-rule`. It reads a rule, runs its steps, and reports. It never changes.
+- **The control unit** is one orchestrator command, `run-rule` (with a pipeline-backed twin, `run-rule-pipeline`). It reads a rule, runs its steps, and reports. It never changes.
 
 Adding a check means writing a rule. Adding a capability means writing one new instruction. The orchestrator stays exactly as it is.
 
@@ -32,7 +32,7 @@ pip install -e ".[dev]"
 pytest                  # offline tests for this pack (what CI runs)
 ```
 
-You should see seventy-one passing tests. They run with no network, no Hub and no model: this pack calls no model at all, so every answer is reproducible. The SDK has no mock for `ctx.commands` or `ctx.pipeline`, so `tests/conftest.py` builds two small fakes that route to this pack's real commands.
+You should see seventy-five passing tests. They run with no network, no Hub and no model: this pack calls no model at all, so every answer is reproducible. The SDK has no mock for `ctx.commands` or `ctx.pipeline`, so `tests/conftest.py` builds two small fakes that route to this pack's real commands.
 
 ## What is inside
 
@@ -58,7 +58,7 @@ pack/
     references.py                      the '$step.field' grammar and a small type check
     engine.py                          validate a rule, resolve references, run the steps
     pipeline_compile.py                the linearity check and the stage compiler
-  tests/                               71 offline tests
+  tests/                               75 offline tests
 ```
 
 The commands are thin. Everything that decides something (validation, reference resolution, compilation) is plain Python with no `ctx`, so it is tested directly.
@@ -161,7 +161,7 @@ A new capability is one new command. Write it as a batch in, batch out command, 
 1. Add one line to `INSTRUCTIONS` in `registry.py`.
 2. Declare the command in `huitzo.yaml` and the entry point in `pyproject.toml` (the same declarations every command in a pack needs).
 
-Every rule can use it from that moment. `test_manifest.py` fails if you register an instruction and forget to declare it, or the other way round.
+Every rule can use it from that moment. `test_manifest.py` fails if an instruction is registered but not declared in `huitzo.yaml`, if a declared command has no matching entry point in `pyproject.toml`, or the other way round.
 
 ## Two orchestrators, one rule format
 
@@ -183,7 +183,7 @@ stage "same"   rule-engine-basics:texts-equal  config {}
 
 ## Why every instruction takes a batch
 
-A dispatch through `ctx.commands.execute` is not free: on a hosted Hub each one costs about a second (measured, not a guarantee). An instruction that checked one document at a time would turn a rule over fifty documents into hundreds of dispatches. So every instruction takes a list and returns a list (`get-field` reads a field from all the documents at once; `texts-equal` compares the whole batch and names the outliers; a missing value is never equal to anything, so a document without the field cannot pass by omission). The cost of a rule grows with the number of steps in it, never with the number of documents. `test_dispatches_equal_steps_whatever_the_number_of_documents` checks it with 1, 3 and 300 documents.
+A dispatch through `ctx.commands.execute` is not free: on a hosted Hub each one costs about a second, measured on a hosted Hub (not an exact figure). An instruction that checked one document at a time would turn a rule over fifty documents into hundreds of dispatches. So every instruction takes a list and returns a list (`get-field` reads a field from all the documents at once; `texts-equal` compares the whole batch and names the outliers; `texts-equal` compares strings and numbers as trimmed, case-insensitive text by default; a missing value, or any boolean, object or array, is never equal to anything, so a document without the field cannot pass by omission). The cost of a rule grows with the number of steps in it, never with the number of documents. `test_dispatches_equal_steps_whatever_the_number_of_documents` checks it with 1, 3 and 300 documents.
 
 ## What's next
 
