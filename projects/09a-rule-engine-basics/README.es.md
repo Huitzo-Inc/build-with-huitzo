@@ -1,5 +1,4 @@
-<!-- i18n-source-sha: 4148e6be57916f565e19144cd8601642bd16f4ee1bcf71a1a881022a49e2bee1 -->
-<!-- i18n-source-sha: 0000 -->
+<!-- i18n-source-sha: 5674a0ba813a2fb329c9871df30666c04e74df15578826209e4a13644d5f3146 -->
 <!-- Traducción revisada de README.md. No edites contenido aquí: actualiza el inglés y vuelve a generar. Ver ../../.translation/README.md. -->
 
 # Pista del motor de reglas, parte 1: rule-engine-basics
@@ -36,7 +35,7 @@ pip install -e ".[dev]"
 pytest                  # pruebas sin conexión de este pack (lo que corre CI)
 ```
 
-Deberías ver cincuenta y una pruebas en verde. Corren sin red, sin Hub y sin modelo: este pack no llama a ningún modelo, así que cada respuesta es reproducible. El SDK no trae un mock para `ctx.commands` ni para `ctx.pipeline`, así que `tests/conftest.py` construye dos fakes pequeños que enrutan a los comandos reales de este pack.
+Deberías ver setenta y una pruebas en verde. Corren sin red, sin Hub y sin modelo: este pack no llama a ningún modelo, así que cada respuesta es reproducible. El SDK no trae un mock para `ctx.commands` ni para `ctx.pipeline`, así que `tests/conftest.py` construye dos fakes pequeños que enrutan a los comandos reales de este pack.
 
 ## Qué contiene
 
@@ -62,7 +61,7 @@ pack/
     references.py                      la gramática '$paso.campo' y una verificación de tipos sencilla
     engine.py                          validar una regla, resolver referencias, ejecutar los pasos
     pipeline_compile.py                la verificación de linealidad y el compilador de etapas
-  tests/                               51 pruebas sin conexión
+  tests/                               71 pruebas sin conexión
 ```
 
 Los comandos son delgados. Todo lo que decide algo (validación, resolución de referencias, compilación) es Python plano sin `ctx`, así que se prueba directamente.
@@ -100,8 +99,13 @@ Una **referencia** es `$documents` (los documentos con los que se corrió) o `$<
 - un id de paso duplicado;
 - una referencia a un paso que no existe, o a uno que viene después;
 - una referencia a un campo que la instrucción no devuelve, con la lista de los campos que sí devuelve;
-- un `with` o `input` que nombran un parámetro que la instrucción no tiene, omiten uno obligatorio o pasan un valor del tipo equivocado;
-- un veredicto que no es un campo booleano.
+- un `with` o `input` que nombran un parámetro que la instrucción no tiene, omiten uno obligatorio o definen la misma clave en ambos;
+- un valor fijo en `with` que incumple el modelo de argumentos de la instrucción, restricciones incluidas (un `path` vacío en `get-field` se rechaza antes de que corra algo);
+- un `input` conectado a un valor del tipo equivocado, tipos de los elementos incluidos (una lista de textos no puede alimentar un parámetro que espera una lista de objetos);
+- un veredicto que no es un campo booleano;
+- una lista `documents` vacía: una regla sobre nada no demuestra nada, así que no se ejecuta nada.
+
+Lo que no se puede verificar de antemano es el contenido de los documentos y los valores que un paso produce en ejecución. Eso lo valida el modelo de argumentos de la propia instrucción cuando corre, y una falla aparece como un paso fallido en el reporte, no como una excepción.
 
 Un error en una regla no es una excepción. Obtienes un reporte normal con `passed: false`, sin pasos y con `problems` legibles:
 
@@ -131,7 +135,7 @@ El reporte tiene la misma forma en ambos orquestadores:
 | `passed` | El veredicto fue `true` y nada salió mal. |
 | `engine` | `commands` o `pipeline`. |
 | `steps` | Un registro por paso: `id`, `use`, `ok`, `output`, `duration_ms`. |
-| `failing_documents` | Índices que algún paso marcó: un campo faltante, un discrepante, una falla de forma. |
+| `failing_documents` | Índices que algún paso marcó: un campo faltante, un discrepante, una falla de forma. `run-rule-pipeline` solo reporta las marcas de la última etapa, porque un pipeline devuelve únicamente su última salida. |
 | `problems` | Por qué se rechazó una regla o falló un paso. Vacío en una ejecución limpia. |
 
 Las llamadas anidadas no aparecen como pasos en la página de ejecución del Hub, así que el orquestador devuelve por sí mismo el rastro completo, paso por paso. Ese rastro es el registro de auditoría.
@@ -168,7 +172,7 @@ Desde ese momento, cualquier regla puede usarla. `test_manifest.py` falla si reg
 |---|---|---|
 | Cómo corre | Llama a `ctx.commands.execute(step.use, args)` por cada paso, en orden. | Compila la regla en un `ctx.pipeline` y lo ejecuta. |
 | Qué reglas | Cualquier conexión: un paso puede leer `$documents` o cualquier paso anterior. | Solo reglas lineales. |
-| Qué devuelve | La salida completa de cada paso. | Una etapa registrada por paso, pero solo la salida de la última etapa. |
+| Qué devuelve | La salida completa y las marcas de cada paso. | Una etapa registrada por paso, pero solo la salida y las marcas de la última etapa. |
 | Úsalo cuando | Quieres la opción flexible por defecto. | Tu regla es una línea recta y quieres que la plataforma registre cada etapa. |
 
 Un pipeline es estrictamente lineal y conecta las etapas por nombre de clave: una etapa recibe `{**config, **previous_output}`. Por eso una regla compila solo cuando el paso uno lee `$documents`, cada paso posterior lee únicamente el paso inmediatamente anterior mediante un campo con el mismo nombre que el argumento, y el veredicto lee el último paso. `name-match` cumple, y compila exactamente a esto:
@@ -182,7 +186,7 @@ stage "same"   rule-engine-basics:texts-equal  config {}
 
 ## Por qué cada instrucción recibe un lote
 
-Un despacho mediante `ctx.commands.execute` no es gratis: en un Hub cada uno cuesta aproximadamente un segundo y medio. Una instrucción que revisara un documento a la vez convertiría una regla sobre cincuenta documentos en cientos de despachos. Por eso cada instrucción recibe una lista y devuelve una lista (`get-field` lee un campo de todos los documentos a la vez; `texts-equal` compara el lote completo y señala los discrepantes). El costo de una regla crece con el número de pasos que tiene, nunca con el número de documentos. `test_dispatches_equal_steps_whatever_the_number_of_documents` lo comprueba con 1, 3 y 300 documentos.
+Un despacho mediante `ctx.commands.execute` no es gratis: en un Hub alojado cada uno cuesta aproximadamente un segundo (medido, no una garantía). Una instrucción que revisara un documento a la vez convertiría una regla sobre cincuenta documentos en cientos de despachos. Por eso cada instrucción recibe una lista y devuelve una lista (`get-field` lee un campo de todos los documentos a la vez; `texts-equal` compara el lote completo y señala los discrepantes; un valor faltante nunca es igual a nada, así que un documento sin el campo no puede pasar por omisión). El costo de una regla crece con el número de pasos que tiene, nunca con el número de documentos. `test_dispatches_equal_steps_whatever_the_number_of_documents` lo comprueba con 1, 3 y 300 documentos.
 
 ## Qué sigue
 

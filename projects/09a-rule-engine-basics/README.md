@@ -32,7 +32,7 @@ pip install -e ".[dev]"
 pytest                  # offline tests for this pack (what CI runs)
 ```
 
-You should see fifty-one passing tests. They run with no network, no Hub and no model: this pack calls no model at all, so every answer is reproducible. The SDK has no mock for `ctx.commands` or `ctx.pipeline`, so `tests/conftest.py` builds two small fakes that route to this pack's real commands.
+You should see seventy-one passing tests. They run with no network, no Hub and no model: this pack calls no model at all, so every answer is reproducible. The SDK has no mock for `ctx.commands` or `ctx.pipeline`, so `tests/conftest.py` builds two small fakes that route to this pack's real commands.
 
 ## What is inside
 
@@ -58,7 +58,7 @@ pack/
     references.py                      the '$step.field' grammar and a small type check
     engine.py                          validate a rule, resolve references, run the steps
     pipeline_compile.py                the linearity check and the stage compiler
-  tests/                               51 offline tests
+  tests/                               71 offline tests
 ```
 
 The commands are thin. Everything that decides something (validation, reference resolution, compilation) is plain Python with no `ctx`, so it is tested directly.
@@ -96,8 +96,13 @@ A **reference** is either `$documents` (the documents the run was given) or `$<s
 - a duplicate step id;
 - a reference to a step that does not exist, or one that comes later;
 - a reference to a field the instruction does not return, with the list of fields it does;
-- `with` or `input` that name a parameter the instruction does not have, miss a required one, or pass a value of the wrong type;
-- a verdict that is not a boolean field.
+- `with` or `input` that name a parameter the instruction does not have, miss a required one, or set the same key in both;
+- a fixed `with` value that breaks the instruction's argument model, constraints included (an empty `path` for `get-field` is refused before anything runs);
+- an `input` wired to a value of the wrong type, element types included (a list of strings cannot feed a parameter that wants a list of objects);
+- a verdict that is not a boolean field;
+- an empty `documents` list: a rule over nothing proves nothing, so nothing runs.
+
+What cannot be checked up front is the content of the documents and the values a step produces at run time. Those are validated by the instruction's own argument model when it runs, and a failure shows up as a failed step in the report, not as an exception.
 
 A mistake in a rule is not an exception. You get a normal report with `passed: false`, no steps and readable `problems`:
 
@@ -127,7 +132,7 @@ The report is the same shape from both orchestrators:
 | `passed` | The verdict was `true` and nothing went wrong. |
 | `engine` | `commands` or `pipeline`. |
 | `steps` | One record per step: `id`, `use`, `ok`, `output`, `duration_ms`. |
-| `failing_documents` | Indexes any step flagged: a missing field, an outlier, a shape failure. |
+| `failing_documents` | Indexes any step flagged: a missing field, an outlier, a shape failure. `run-rule-pipeline` reports only the last stage's flags, because a pipeline returns only its last output. |
 | `problems` | Why a rule was refused or a step failed. Empty on a clean run. |
 
 Nested calls do not show up as steps on the Hub run page, so the orchestrator returns the full per-step trace itself. That trace is the audit record.
@@ -164,7 +169,7 @@ Every rule can use it from that moment. `test_manifest.py` fails if you register
 |---|---|---|
 | How it runs | Calls `ctx.commands.execute(step.use, args)` for each step, in order. | Compiles the rule into a `ctx.pipeline` and runs it. |
 | Which rules | Any wiring: a step may read `$documents` or any earlier step. | Linear rules only. |
-| What you get back | Every step's full output. | A recorded stage per step, but only the last stage's output. |
+| What you get back | Every step's full output and flags. | A recorded stage per step, but only the last stage's output and flags. |
 | Use it when | You want the flexible default. | Your rule is a straight line and you want the platform to record each stage. |
 
 A pipeline is strictly linear and wires stages by key name: a stage receives `{**config, **previous_output}`. So a rule compiles only when step one reads `$documents`, every later step reads only the step directly before it through a field with the same name as the argument, and the verdict reads the last step. `name-match` does, and compiles to exactly this:
@@ -178,7 +183,7 @@ stage "same"   rule-engine-basics:texts-equal  config {}
 
 ## Why every instruction takes a batch
 
-A dispatch through `ctx.commands.execute` is not free: on a Hub each one costs about a second and a half. An instruction that checked one document at a time would turn a rule over fifty documents into hundreds of dispatches. So every instruction takes a list and returns a list (`get-field` reads a field from all the documents at once; `texts-equal` compares the whole batch and names the outliers). The cost of a rule grows with the number of steps in it, never with the number of documents. `test_dispatches_equal_steps_whatever_the_number_of_documents` checks it with 1, 3 and 300 documents.
+A dispatch through `ctx.commands.execute` is not free: on a hosted Hub each one costs about a second (measured, not a guarantee). An instruction that checked one document at a time would turn a rule over fifty documents into hundreds of dispatches. So every instruction takes a list and returns a list (`get-field` reads a field from all the documents at once; `texts-equal` compares the whole batch and names the outliers; a missing value is never equal to anything, so a document without the field cannot pass by omission). The cost of a rule grows with the number of steps in it, never with the number of documents. `test_dispatches_equal_steps_whatever_the_number_of_documents` checks it with 1, 3 and 300 documents.
 
 ## What's next
 

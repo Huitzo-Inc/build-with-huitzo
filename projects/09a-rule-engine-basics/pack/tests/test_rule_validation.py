@@ -100,7 +100,7 @@ async def test_input_of_the_wrong_kind_is_refused(ctx, rules, docs):
     )
     rule["steps"][2]["input"]["values"] = "$shape.valid"
     report = await _refused(ctx, rule, docs.match)
-    assert any("expects a list but '$shape.valid' is a bool" in p for p in report.problems)
+    assert any("expects list[Any] but '$shape.valid' is bool" in p for p in report.problems)
 
 
 async def test_input_that_is_not_a_reference_is_refused(ctx, rules, docs):
@@ -113,3 +113,52 @@ async def test_a_rule_with_no_steps_is_refused(ctx, rules, docs):
     rule = _mutated(rules.name_match, lambda r: r.update(steps=[]))
     report = await _refused(ctx, rule, docs.match)
     assert "no steps" in report.problems[0]
+
+
+async def test_a_fixed_value_that_breaks_a_field_constraint_is_refused(ctx, rules, docs):
+    # get-field's path must not be empty (min_length=1): checked before anything runs.
+    rule = _mutated(rules.name_match, lambda r: r["steps"][0]["with"].update(path=""))
+    report = await _refused(ctx, rule, docs.match)
+    assert "fixed value for 'path' is not valid" in report.problems[0]
+
+
+async def test_a_list_of_strings_wired_into_a_list_of_objects_is_refused(ctx, rules, docs):
+    # texts-equal's 'values' is a list of strings; validate-shape's 'records' wants objects.
+    rule = _mutated(
+        rules.name_match,
+        lambda r: r["steps"].append(
+            {"id": "shape", "use": "validate-shape", "with": {"required": {}}, "input": {"records": "$same.values"}}
+        ),
+    )
+    report = await _refused(ctx, rule, docs.match)
+    assert any("expects list[dict[str, Any]] but '$same.values' is list[str]" in p for p in report.problems)
+
+
+async def test_a_list_of_numbers_wired_into_a_list_of_objects_is_refused(ctx, rules, docs):
+    rule = _mutated(
+        rules.name_match,
+        lambda r: r["steps"].append(
+            {"id": "shape", "use": "validate-shape", "with": {"required": {}}, "input": {"records": "$names.missing"}}
+        ),
+    )
+    report = await _refused(ctx, rule, docs.match)
+    assert any("expects list[dict[str, Any]] but '$names.missing' is list[int]" in p for p in report.problems)
+
+
+async def test_a_key_in_both_with_and_input_is_refused(ctx, rules, docs):
+    rule = _mutated(rules.name_match, lambda r: r["steps"][1].update({"with": {"values": []}}))
+    report = await _refused(ctx, rule, docs.match)
+    assert any("'values' is set in both 'with' and 'input'" in p for p in report.problems)
+
+
+@pytest.mark.parametrize("bad_id", ["Name Match", "", "-x", "a.b"])
+async def test_a_bad_rule_id_is_refused(ctx, rules, docs, bad_id):
+    rule = _mutated(rules.name_match, lambda r: r.update(id=bad_id))
+    report = await _refused(ctx, rule, docs.match)
+    assert "Rule id" in report.problems[0]
+
+
+async def test_a_bad_step_id_is_refused(ctx, rules, docs):
+    rule = _mutated(rules.name_match, lambda r: r["steps"][0].update(id="documents"))
+    report = await _refused(ctx, rule, docs.match)
+    assert any("not 'documents'" in p for p in report.problems)

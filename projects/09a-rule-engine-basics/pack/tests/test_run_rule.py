@@ -96,3 +96,29 @@ async def test_a_malformed_instruction_result_is_reported(ctx, rules, docs):
     report = await run_rule(_args(rules.name_match, docs.match), ctx)
     assert report.passed is False
     assert "ValidationError" in report.problems[0]
+
+
+async def test_every_field_missing_does_not_pass(ctx, rules):
+    report = await run_rule(_args(rules.name_match, [{}, {}, {}]), ctx)
+    assert report.passed is False
+    assert report.failing_documents == [0, 1, 2]
+
+
+async def test_some_fields_missing_does_not_pass(ctx, rules, docs):
+    report = await run_rule(_args(rules.name_match, [docs.match[0], {"holder": {}}, docs.match[2]]), ctx)
+    assert report.passed is False
+    assert report.failing_documents == [1]
+
+
+async def test_empty_documents_are_refused_without_dispatching(ctx, rules):
+    report = await run_rule(_args(rules.name_match, []), ctx)
+    assert report.passed is False
+    assert report.steps == []
+    assert "No documents" in report.problems[0]
+    assert ctx.commands.calls == []
+
+
+async def test_a_single_document_can_pass(ctx, rules, docs):
+    report = await run_rule(_args(rules.name_match, docs.match[:1]), ctx)
+    assert report.passed is True
+    assert (await run_rule(_args(rules.name_match, [{}]), ctx)).passed is False

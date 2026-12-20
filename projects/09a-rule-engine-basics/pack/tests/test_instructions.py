@@ -50,10 +50,21 @@ async def test_texts_equal_case_sensitive_mode_keeps_case(ctx):
     assert len(result.outliers) == 1
 
 
-async def test_texts_equal_treats_null_as_empty_text(ctx):
+async def test_texts_equal_a_null_is_never_equal_to_anything(ctx):
     result = await texts_equal(TextsEqualArgs(values=["ana", None, "ana"]), ctx)
     assert result.equal is False
     assert result.outliers == [1]
+
+
+async def test_texts_equal_all_nulls_are_all_outliers_not_a_pass(ctx):
+    result = await texts_equal(TextsEqualArgs(values=[None, None]), ctx)
+    assert result.equal is False
+    assert result.outliers == [0, 1]
+
+
+async def test_texts_equal_a_null_does_not_hide_a_real_difference(ctx):
+    result = await texts_equal(TextsEqualArgs(values=["a", None, "b", "a"]), ctx)
+    assert result.outliers == [1, 2]
 
 
 async def test_texts_equal_on_an_empty_batch_is_equal(ctx):

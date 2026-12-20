@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from time import perf_counter
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -18,8 +18,9 @@ from rule_engine_basics.references import (
     DOCUMENTS,
     ID_PATTERN,
     Reference,
-    compatible,
-    field_kind,
+    assignable,
+    describe,
+    field_type,
     parse_reference,
 )
 from rule_engine_basics.registry import INSTRUCTIONS
@@ -68,7 +69,11 @@ def _check_step(step: Step, args_model: type[BaseModel], seen: dict[str, str], a
             problems.append(f"{where}: '{step.use}' has no parameter '{key}' (parameters: {', '.join(fields)}).")
             continue
         try:
-            TypeAdapter(fields[key].annotation or Any).validate_python(value)
+            # The annotation plus the field's constraints (min_length and so on).
+            annotation = field_type(args_model, key)
+            metadata = fields[key].metadata
+            adapter: TypeAdapter[Any] = TypeAdapter(Annotated[(annotation, *metadata)] if metadata else annotation)
+            adapter.validate_python(value)
         except ValidationError as exc:
             problems.append(f"{where}: the fixed value for '{key}' is not valid: {exc.errors()[0]['msg']}.")
 
@@ -78,7 +83,7 @@ def _check_step(step: Step, args_model: type[BaseModel], seen: dict[str, str], a
             continue
         if key in step.with_:
             problems.append(f"{where}: '{key}' is set in both 'with' and 'input'.")
-        problems.extend(_check_reference(where, key, text, field_kind(args_model, key), seen, all_ids))
+        problems.extend(_check_reference(where, key, text, field_type(args_model, key), seen, all_ids))
 
     supplied = set(step.with_) | set(step.input)
     for key, info in fields.items():
@@ -88,7 +93,7 @@ def _check_step(step: Step, args_model: type[BaseModel], seen: dict[str, str], a
 
 
 def _check_reference(
-    where: str, key: str, text: str, target_kind: str, seen: dict[str, str], all_ids: list[str]
+    where: str, key: str, text: str, target: Any, seen: dict[str, str], all_ids: list[str]
 ) -> list[str]:
     ref = parse_reference(text)
     if ref is None:
@@ -96,42 +101,50 @@ def _check_reference(
             f"{where}: input '{key}' is '{text}', which is not a reference (use '$documents' or '$<step>.<field>')."
         ]
     if ref.is_documents:
-        source_kind = "list"
+        source: Any = list[dict[str, Any]]
     else:
-        problem, source_kind = _resolve_kind(ref, seen, all_ids)
+        problem, source = _resolve_kind(ref, seen, all_ids)
         if problem:
             return [f"{where}: input '{key}': {problem}"]
-    if not compatible(source_kind, target_kind):
-        return [f"{where}: input '{key}' expects a {target_kind} but '{text}' is a {source_kind}."]
+    if not assignable(source, target):
+        return [f"{where}: input '{key}' expects {describe(target)} but '{text}' is {describe(source)}."]
     return []
 
 
-def _resolve_kind(ref: Reference, seen: dict[str, str], all_ids: list[str]) -> tuple[str | None, str]:
+def _resolve_kind(ref: Reference, seen: dict[str, str], all_ids: list[str]) -> tuple[str | None, Any]:
     """Check that a step reference points at an earlier step's real result field."""
     if ref.step not in seen:
         if ref.step in all_ids:
-            return f"'${ref.step}' is a later step. A step can only read earlier steps.", "any"
-        return f"'${ref.step}' is not a step in this rule.", "any"
+            return f"'${ref.step}' is a later step. A step can only read earlier steps.", Any
+        return f"'${ref.step}' is not a step in this rule.", Any
     instruction = INSTRUCTIONS.get(seen[ref.step])
     if instruction is None:
-        return None, "any"  # that step already reported its own problem
+        return None, Any  # that step already reported its own problem
     assert ref.field is not None
     if ref.field not in instruction.result_model.model_fields:
         have = ", ".join(instruction.result_model.model_fields)
-        return f"'{ref.step}' ({seen[ref.step]}) has no output '{ref.field}' (outputs: {have}).", "any"
-    return None, field_kind(instruction.result_model, ref.field)
+        return f"'{ref.step}' ({seen[ref.step]}) has no output '{ref.field}' (outputs: {have}).", Any
+    return None, field_type(instruction.result_model, ref.field)
 
 
 def _check_verdict(rule: Rule, seen: dict[str, str]) -> list[str]:
     ref = parse_reference(rule.verdict)
     if ref is None or ref.is_documents:
         return [f"The verdict '{rule.verdict}' must be a reference like '$<step>.<field>'."]
-    problem, kind = _resolve_kind(ref, seen, [s.id for s in rule.steps])
+    problem, found = _resolve_kind(ref, seen, [s.id for s in rule.steps])
     if problem:
         return [f"The verdict: {problem}"]
-    if kind != "bool":
-        return [f"The verdict '{rule.verdict}' must be a boolean field, but it is a {kind}."]
+    if found is not Any and found is not bool:
+        return [f"The verdict '{rule.verdict}' must be a boolean field, but it is {describe(found)}."]
     return []
+
+
+def preflight(rule: Rule, documents: list[dict[str, Any]]) -> list[str]:
+    """Everything both orchestrators check before dispatching anything."""
+    problems = validate_rule(rule)
+    if not documents:
+        problems.append("No documents were given. A rule over nothing proves nothing, so it is not run.")
+    return problems
 
 
 # --------------------------------------------------------------------------- #

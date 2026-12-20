@@ -22,7 +22,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from huitzo_sdk.errors import CommandNotFoundError
+from huitzo_sdk.errors import CommandNotFoundError, PipelineError
 from huitzo_sdk.pipeline.types import PipeChunk, PipelineResult, PipelineStatus, StageResult
 
 PACK_DIR = Path(__file__).resolve().parent.parent
@@ -84,7 +84,8 @@ class FakePipelineBuilder:
             short = stage["command"].split(":")[-1]
             try:
                 out = (await PACK_COMMANDS[short](payload, self._ctx)).model_dump()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
+                # Like the backend: a failed stage raises, carrying the stages so far.
                 results.append(
                     StageResult(
                         stage_index=index,
@@ -95,9 +96,13 @@ class FakePipelineBuilder:
                         error={"message": f"{type(exc).__name__}: {exc}"},
                     )
                 )
-                return PipelineResult(
-                    id="p", correlation_id="c", status=PipelineStatus.FAILED, stage_results=results, started_at=now
-                )
+                raise PipelineError(
+                    f"Stage '{stage['name']}' failed",
+                    failed_stage_index=index,
+                    failed_stage_name=stage["name"],
+                    partial_results=results,
+                    original_error=exc,
+                ) from exc
             data = out
             results.append(
                 StageResult(
