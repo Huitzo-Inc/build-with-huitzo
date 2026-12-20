@@ -1,4 +1,4 @@
-<!-- i18n-source-sha: 7e5df6d169f211b833a8773cbda1136e012237af528dd1bd8adcb20431cbc15e -->
+<!-- i18n-source-sha: 7f21ee4874eaefd3eb59aad7310224890df6fffa2d9ab237b6201c97bb903ad9 -->
 <!-- Traducción revisada de README.md. No edites contenido aquí: actualiza el inglés y vuelve a generar. Ver ../../.translation/README.md. -->
 
 # Pista del motor de reglas, parte 3: rule-engine-governed
@@ -33,7 +33,7 @@ pip install -e ".[dev]"
 pytest                  # pruebas sin conexión de este pack (lo que corre CI)
 ```
 
-Deberías ver doscientas sesenta y dos pruebas en verde. Corren sin red, sin Hub y sin modelo: `ctx.llm` es un simulacro, así que cada prueba controla exactamente qué responde el "modelo", incluidas respuestas que mienten. El almacenamiento es el propio almacenamiento en memoria del SDK (`huitzo_sdk.testing`), así que las reglas guardadas y los registros de ejecución se comportan como en un Hub, incluido el alcance por tenant.
+Deberías ver doscientas sesenta y nueve pruebas en verde. Corren sin red, sin Hub y sin modelo: `ctx.llm` es un simulacro, así que cada prueba controla exactamente qué responde el "modelo", incluidas respuestas que mienten. El almacenamiento es el propio almacenamiento en memoria del SDK (`huitzo_sdk.testing`), así que las reglas guardadas y los registros de ejecución se comportan como en un Hub, incluido el alcance por tenant.
 
 ## Qué hay dentro
 
@@ -56,7 +56,7 @@ pack/
     verdict.py, composition.py         árboles de veredicto anidados; reglas construidas a partir de reglas (ciclos, profundidad)
     audit.py, runtime.py               construyen el registro de la ejecución; el reloj y la fuente de ids (reemplazables en pruebas)
     registry.py, engine.py, references.py, evidence.py, store.py
-  tests/                               262 pruebas sin conexión
+  tests/                               269 pruebas sin conexión
 ```
 
 ## Qué cambió respecto a la parte 2
@@ -70,6 +70,7 @@ Todo lo que funcionaba en 09b sigue funcionando. Estos comportamientos cambiaron
 - `load-documents` también devuelve una lista `digests` (un sha256 por archivo).
 - `run-ruleset` escribe un registro de auditoría y devuelve su `run_id`. Ahora necesita el permiso `llm:complete` y registra con nivel de auditoría `detailed`.
 - La evidencia ahora también aparece para las reglas que necesitan a una persona, no solo para las que fallaron. Un hallazgo que llegó a través de una regla ejecutada como paso lleva `via` (la regla padre), y cada hallazgo aparece una sola vez.
+- `failing_documents` enumera solo los documentos marcados por pasos que nunca tocan datos derivados de IA, así que la salida del modelo no puede cambiarla. Lo que marcaron los pasos derivados de IA (atípicos, valores sin verificar) está en `suggested_documents`, una nota para quien revisa.
 - Una regla usada en dos lugares de una misma ejecución se ejecuta una vez, y ambos lugares reciben el mismo resultado.
 - Una regla cuyo contenido guardado no coincide con su hash registrado se reporta y no se ejecuta.
 - `delete-rule` también se rechaza mientras alguna regla guardada no se pueda leer, porque entonces nada demuestra que ninguna dependa de la que quieres borrar.
@@ -162,7 +163,7 @@ Ninguno de estos casos puede provocar ya un `pass` ni un `fail`, porque todo ver
 
 ## Versiones y registro de auditoría
 
-`save-rule` guarda la regla con una **versión** y un **hash** (sha256 de su JSON canónico, así que el orden de las claves y el formato no importan). Guardar contenido idéntico conserva la versión; cualquier cambio la incrementa. `get-rule` y `list-rules` muestran ambos. El hash guardado se recalcula en cada lectura: una regla que ya no coincide con él se reporta y no se ejecuta. La versión de una regla padre **no** cambia cuando cambia una regla que ella ejecuta. Los `used_rules` del registro de la ejecución, con la versión y el hash exactos de cada regla usada, son lo que las fija.
+`save-rule` guarda la regla con una **versión** y un **hash** (sha256 de su JSON canónico, así que el orden de las claves y el formato no importan). Guardar contenido idéntico conserva la versión; cualquier cambio la incrementa. `get-rule` y `list-rules` muestran ambos. El hash guardado se recalcula en cada lectura: una regla que ya no coincide con él se reporta y no se ejecuta. Si se vuelve a guardar una regla almacenada que no se puede leer, empieza de nuevo en la versión 1, así que el hash, y no el número de versión, es la identidad que registra una ejecución. La versión de una regla padre **no** cambia cuando cambia una regla que ella ejecuta. Los `used_rules` del registro de la ejecución, con la versión y el hash exactos de cada regla usada, son lo que las fija.
 
 Cada ejecución que se lleva a cabo escribe **un registro**; `run-ruleset` lo guarda en una segunda colección de tenant, `runs`, y devuelve su `run_id`. `get-run` lee uno; `list-runs` los resume, del más reciente al más antiguo. Un registro contiene:
 
@@ -170,7 +171,7 @@ Cada ejecución que se lleva a cabo escribe **un registro**; `run-ruleset` lo gu
 - cada documento: ruta y una huella sha256 de su contenido (JSON canónico, así que reformatear un archivo no la cambia, y editarlo sí);
 - cada regla usada, subreglas incluidas, con su versión y su hash;
 - cada paso: la instrucción, sus parámetros fijos y su salida, con cada elemento de `values` y `records` sustituido por una huella sha256 (el nulo sigue siendo nulo), conservando tal cual los campos del veredicto (`equal`, `outliers`, `missing`, `unverified`, fallos). Las listas se cortan en 200 elementos, y el registro nombra cualquier campo que cortó;
-- para el paso de IA además: la entidad pedida, el perfil, un sha256 del prompt, cuántas respuestas volvieron, una huella de cada una y qué documentos se verificaron;
+- para el paso de IA además: la entidad pedida, el perfil, un sha256 del prompt, cuántas respuestas volvieron, una huella de cada una y qué documentos se verificaron. Si la llamada al modelo lanzó una excepción, solo se guarda el nombre del tipo, de modo que "el modelo se negó" se lee distinto de "el valor no estaba en el texto". Un paso fallido se registra como su tipo de error y un sha256 del mensaje, nunca el mensaje, porque los mensajes pueden repetir valores de entrada;
 - si se llamó al modelo, el resultado de cada regla y el resultado global.
 
 Eso basta para responder al auditor: este contenido de documentos, con estas versiones exactas de las reglas, produjo esta respuesta, y el modelo participó o no. Es un rastro de auditoría, no una repetición exacta: un modelo puede responder distinto la próxima vez, y por eso el registro guarda huellas de lo que propuso.

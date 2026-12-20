@@ -30,7 +30,7 @@ pip install -e ".[dev]"
 pytest                  # offline tests for this pack (what CI runs)
 ```
 
-You should see two hundred and sixty-two passing tests. They run with no network, no Hub and no model: `ctx.llm` is a mock, so every test controls exactly what the "model" answers, including answers that lie. Storage is the SDK's own in-memory storage (`huitzo_sdk.testing`), so saved rules and run records behave as they do on a Hub, including tenant scoping.
+You should see two hundred and sixty-nine passing tests. They run with no network, no Hub and no model: `ctx.llm` is a mock, so every test controls exactly what the "model" answers, including answers that lie. Storage is the SDK's own in-memory storage (`huitzo_sdk.testing`), so saved rules and run records behave as they do on a Hub, including tenant scoping.
 
 ## What is inside
 
@@ -53,7 +53,7 @@ pack/
     verdict.py, composition.py         nested verdict trees; rules built from rules (loops, depth)
     audit.py, runtime.py               build the run record; the clock and id source (replaceable in tests)
     registry.py, engine.py, references.py, evidence.py, store.py
-  tests/                               262 offline tests
+  tests/                               269 offline tests
 ```
 
 ## What changed from part 2
@@ -67,6 +67,7 @@ Everything that worked in 09b still works. These behaviours changed, on purpose:
 - `load-documents` also returns a `digests` list (one sha256 per file).
 - `run-ruleset` writes an audit record and returns its `run_id`. It now needs the `llm:complete` permission and logs at the `detailed` audit level.
 - Evidence now also appears for rules that need a person, not only for rules that failed. A finding that came through a rule run as a step carries `via` (the parent), and each finding appears once.
+- `failing_documents` lists only documents flagged by steps that never touch AI-derived data, so model output cannot change it. What AI-derived steps flagged (outliers, unverified values) is in `suggested_documents`, a note for the reviewer.
 - A rule used in two places in one run executes once, and both places get the same result.
 - A rule whose stored content does not match its recorded hash is reported and not run.
 - `delete-rule` is also refused while any saved rule cannot be read, since nothing can then show that none of them depends on it.
@@ -159,7 +160,7 @@ None of these can cause a `pass` or a `fail` any more, because every verdict tha
 
 ## Versions and the audit record
 
-`save-rule` stores the rule with a **version** and a **hash** (sha256 of its canonical JSON, so key order and formatting do not matter). Saving identical content keeps the version; any change bumps it. `get-rule` and `list-rules` show both. The stored hash is recomputed on every load: a rule that no longer matches it is reported and not run. A parent rule's version does **not** change when a rule it runs changes. The run record's `used_rules`, with the exact version and hash of every rule used, is what pins them.
+`save-rule` stores the rule with a **version** and a **hash** (sha256 of its canonical JSON, so key order and formatting do not matter). Saving identical content keeps the version; any change bumps it. `get-rule` and `list-rules` show both. The stored hash is recomputed on every load: a rule that no longer matches it is reported and not run. If a stored rule that cannot be read is saved again, it starts again at version 1, so the hash, not the version number, is the identity a run records. A parent rule's version does **not** change when a rule it runs changes. The run record's `used_rules`, with the exact version and hash of every rule used, is what pins them.
 
 Every run that executes writes **one record**; `run-ruleset` puts it into a second tenant collection, `runs`, and returns its `run_id`. `get-run` reads one back; `list-runs` summarises them, newest first. A record holds:
 
@@ -167,7 +168,7 @@ Every run that executes writes **one record**; `run-ruleset` puts it into a seco
 - every document: path and a sha256 digest of its content (canonical JSON, so reformatting a file does not change it, and editing it does);
 - every rule used, including sub-rules, with its version and hash;
 - every step: the instruction, its fixed parameters, and its output with every `values` and `records` item replaced by a sha256 digest (null stays null), keeping the verdict fields (`equal`, `outliers`, `missing`, `unverified`, failures) as they are. Lists are cut at 200 items, and the record names any field it cut;
-- for the AI step also: the entity asked for, the profile, a sha256 of the prompt, how many answers came back, a digest of each, and which documents were verified;
+- for the AI step also: the entity asked for, the profile, a sha256 of the prompt, how many answers came back, a digest of each, which documents were verified, and, if the model call raised, the exception type name only (so "the model refused" differs from "the value was not in the text"). A failed step is recorded as its error type and a sha256 of the message, never the message, because messages can echo input values;
 - whether the model was called at all, each rule's outcome, and the overall outcome.
 
 That is enough to answer the auditor: this document content, under these exact rule versions, produced this answer, and the model was or was not involved. It is an audit trail, not a replay: a model may answer differently next time, which is why the record keeps digests of what it proposed.

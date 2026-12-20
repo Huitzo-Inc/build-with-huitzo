@@ -61,6 +61,7 @@ class ExtractEntityResult(BaseModel):
     )
     unverified: list[int] = Field(description="Indexes whose value could not be verified against the document text.")
     model_calls: int = Field(description="How many model calls this step made: 0 or 1, never one per document.")
+    model_error: str | None = Field(default=None, description="Exception type name if the model call raised.")
     profile: str = Field(default=PROFILE, description="The profile asked for. The Hub resolves it to a model.")
     prompt_sha256: str | None = Field(default=None, description="sha256 of the prompt sent, or null if none was.")
     proposals: int = Field(default=0, description="How many answers the model gave.")
@@ -78,7 +79,11 @@ def unverified_indexes(result: ExtractEntityResult) -> list[int]:
 
 
 def explain(result: ExtractEntityResult, subject: str) -> list[tuple[int, str]]:
-    return [(i, f"{subject}: {UNVERIFIED_REASON}.") for i in result.unverified]
+    if result.model_error:
+        reason = f"the model could not be used ({result.model_error}), so the value was not checked"
+    else:
+        reason = UNVERIFIED_REASON
+    return [(i, f"{subject}: {reason}.") for i in result.unverified]
 
 
 def build_prompt(entity: str, texts: list[str]) -> str:
@@ -106,6 +111,7 @@ async def extract_entity(args: ExtractEntityArgs, ctx: Context) -> ExtractEntity
     prompt = build_prompt(args.entity, texts)
     answers: list[Any] | None = None
     proposals = 0
+    model_error: str | None = None
     try:
         # temperature=0: the same text should give the same proposal as often as the model allows.
         batch = await ctx.llm.complete(prompt=prompt, profile=PROFILE, temperature=0, schema=ExtractedBatch)
@@ -115,12 +121,14 @@ async def extract_entity(args: ExtractEntityArgs, ctx: Context) -> ExtractEntity
             for slot, item in zip(sendable, batch.items, strict=True):
                 answers[slot] = item.value
     except Exception as exc:  # noqa: BLE001 - a model failure is "unverified", never a crash
-        ctx.log.warning(f"extract-entity: model call failed: {type(exc).__name__}")
+        model_error = type(exc).__name__
+        ctx.log.warning(f"extract-entity: model call failed: {model_error}")
     values, unverified = verify_batch(args.values, answers)
     return ExtractEntityResult(
         values=values,
         unverified=unverified,
         model_calls=1,
+        model_error=model_error,
         prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         proposals=proposals,
         proposal_digests=[digest(a) if isinstance(a, str) else None for a in (answers or [])],

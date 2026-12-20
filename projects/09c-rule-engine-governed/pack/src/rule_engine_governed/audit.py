@@ -6,6 +6,7 @@ Description: Build the audit record of one run from its reports. Pure: no storag
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -51,20 +52,44 @@ def redact(output: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
 
 
 # Output fields that describe the model call. They are recorded in `ai`, not in `output`.
-AI_KEYS = ("model_calls", "profile", "prompt_sha256", "proposals", "proposal_digests")
+AI_KEYS = ("model_calls", "profile", "prompt_sha256", "proposals", "proposal_digests", "model_error")
 
 
 def _ai(record_output: dict[str, Any], fixed: dict[str, Any]) -> AuditAI:
     unverified = set(record_output.get("unverified", []))
     count = len(record_output.get("values", []))
+    digests = list(record_output.get("proposal_digests", []))
+    verified = [i for i in range(count) if i not in unverified]
+    capped = [
+        name for name, items in (("proposal_digests", digests), ("verified_indexes", verified)) if len(items) > LIST_CAP
+    ]
     return AuditAI(
         entity=str(fixed.get("entity", "")),
         profile=str(record_output.get("profile", "")),
         prompt_sha256=record_output.get("prompt_sha256"),
         proposals=int(record_output.get("proposals", 0)),
-        proposal_digests=list(record_output.get("proposal_digests", []))[:LIST_CAP],
-        verified_indexes=[i for i in range(count) if i not in unverified][:LIST_CAP],
+        proposal_digests=digests[:LIST_CAP],
+        verified_indexes=verified[:LIST_CAP],
+        model_error=record_output.get("model_error"),
+        capped=capped,
     )
+
+
+_FAILED = re.compile(r"( failed: \w+): .*", re.DOTALL)
+
+
+def scrub(problem: str) -> str:
+    """A step failure message can echo input values, so keep its type and a digest of the message only."""
+    match = _FAILED.search(problem)
+    if match is None:
+        return problem
+    return problem[: match.start()] + f"{match.group(1)} (message sha256 {digest(problem[match.end(1) + 2 :])})"
+
+
+def _error_output(output: dict[str, Any]) -> dict[str, Any]:
+    text = str(output.get("error", ""))
+    kind, _, message = text.partition(": ")
+    return {"error_type": kind, "error_sha256": digest(message)}
 
 
 def _walk(
@@ -86,17 +111,18 @@ def _walk(
         else:
             fixed = dict(definition.with_) if definition else {}
         if first_time:
-            output, capped = redact(record.output)
+            output, capped = redact(record.output) if record.ok else (_error_output(record.output), [])
             steps.append(
                 AuditStep(
                     rule_id=report.rule_id,
                     step_id=record.id,
                     use=record.use,
+                    ok=record.ok,
                     fixed_parameters=fixed,
                     output=output,
                     capped=capped,
                     model_calls=record.model_calls,
-                    ai=_ai(record.output, fixed) if record.use in AI_USES else None,
+                    ai=_ai(record.output, fixed) if record.ok and record.use in AI_USES else None,
                 )
             )
         if record.sub_report is not None:
@@ -130,7 +156,7 @@ def build_record(
                 hash=report.hash,
                 outcome=report.outcome,
                 used_rules=list({(u.rule_id, u.version, u.hash): u for u in used}.values()),
-                problems=report.problems,
+                problems=[scrub(p) for p in report.problems],
             )
         )
     calls = sum(s.model_calls for s in steps)
@@ -144,5 +170,5 @@ def build_record(
         model_called=calls > 0,
         model_calls=calls,
         outcome=outcome,
-        problems=problems,
+        problems=[scrub(p) for p in problems],
     )

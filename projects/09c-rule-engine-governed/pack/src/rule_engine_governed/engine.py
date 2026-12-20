@@ -237,19 +237,27 @@ def build_args(step: Step, documents: list[dict[str, Any]], outputs: dict[str, d
     return args
 
 
-def failing_documents(rule: Rule, records: list[StepRecord]) -> list[int]:
-    """Union of the document indexes flagged by every step that produced output."""
+def flagged_documents(rule: Rule, records: list[StepRecord]) -> tuple[list[int], list[int]]:
+    """Document indexes flagged by the steps that ran: (failing, suggested).
+
+    `failing` comes only from steps that never touch AI-derived data, so model output cannot change it.
+    `suggested` holds what AI-tainted steps flagged (outliers and unverified values): a note for the reviewer.
+    """
     steps = {s.id: s for s in rule.steps}
-    flagged: set[int] = set()
+    tainted = ai_tainted_steps(rule)
+    failing: set[int] = set()
+    suggested: set[int] = set()
     for record in records:
         if not record.ok:
             continue
         if record.sub_report is not None:
-            flagged.update(record.sub_report.failing_documents)
+            failing.update(record.sub_report.failing_documents)
+            suggested.update(record.sub_report.suggested_documents)
         elif steps[record.id].use in INSTRUCTIONS:
             instruction = INSTRUCTIONS[steps[record.id].use]
-            flagged.update(instruction.failing(instruction.result_model.model_validate(record.output)))
-    return sorted(flagged)
+            flagged = instruction.failing(instruction.result_model.model_validate(record.output))
+            (suggested if record.id in tainted else failing).update(flagged)
+    return sorted(failing), sorted(suggested - failing)
 
 
 def refused(rule_id: str, problems: list[str]) -> RuleReport:
@@ -383,6 +391,7 @@ async def run_steps(
         evaluate(rule.verdict, _tri_leaf(rule, outputs, ai_tainted_steps(rule), sub_outcomes)) if complete else False
     )
     outcome = decide_outcome(complete=complete, verdict=verdict)
+    failing, suggested_docs = flagged_documents(rule, records)
     suggested = evaluate(rule.verdict, _plain_leaf(plain_outputs)) is True if outcome == "needs_review" else None
     version, digest = (meta or {}).get(rule.id, (None, None))
     report = RuleReport(
@@ -391,7 +400,8 @@ async def run_steps(
         passed=outcome == "pass",
         suggested=suggested,
         steps=records,
-        failing_documents=failing_documents(rule, records),
+        failing_documents=failing,
+        suggested_documents=suggested_docs,
         unverified_documents=sorted(unverified),
         problems=problems,
         version=version,

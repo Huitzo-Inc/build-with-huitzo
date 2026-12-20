@@ -100,7 +100,14 @@ class RuleReport(BaseModel):
     engine: Engine = "commands"
     steps: list[StepRecord]
     failing_documents: list[int] = Field(
-        description="Indexes of documents flagged by any step (missing, outlier, shape failure or unverified)."
+        description=(
+            "Indexes flagged by steps that never touch AI-derived data (missing, outlier, shape failure). "
+            "Model output cannot change this list."
+        )
+    )
+    suggested_documents: list[int] = Field(
+        default_factory=list,
+        description="Indexes flagged by AI-derived steps (outliers, unverified values): a note for the reviewer.",
     )
     suggested: bool | None = Field(
         default=None,
@@ -166,6 +173,10 @@ class AuditAI(BaseModel):
     proposals: int
     proposal_digests: list[str | None]
     verified_indexes: list[int]
+    model_error: str | None = Field(
+        default=None, description="Exception type name if the model call raised. No message."
+    )
+    capped: list[str] = Field(default_factory=list, description="Lists cut to the record's list cap.")
 
 
 class AuditStep(BaseModel):
@@ -173,6 +184,7 @@ class AuditStep(BaseModel):
     step_id: str
     use: str
     fixed_parameters: dict[str, Any]
+    ok: bool = True
     output: dict[str, Any] = Field(description="Verdict-relevant fields as they are; values and records as digests.")
     capped: list[str] = Field(default_factory=list, description="Output lists cut to the record's list cap.")
     model_calls: int
