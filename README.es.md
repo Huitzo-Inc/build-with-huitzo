@@ -1,4 +1,4 @@
-<!-- i18n-source-sha: 3b182d04950fb689d0111d482b1ee3578da9e95b7c8bafd0324cdde74848de3d -->
+<!-- i18n-source-sha: 4649aa1d6e97065ce04f5c81ba86a80d96ba7ad400eedb69e19820142a055ccd -->
 <!-- Este archivo es una traducción revisada de README.md (la fuente en inglés). No lo edites a mano para corregir contenido: actualiza el inglés y vuelve a generar. Ver .translation/README.md. -->
 
 # build-with-huitzo
@@ -137,6 +137,14 @@ Más allá de la escalera de aprendizaje, estos son puntos de partida creíbles 
 | **Mercados financieros** | [`08-trade-surveillance`](./projects/08-trade-surveillance) | Analiza operaciones en busca de patrones de abuso de mercado (precio fuera de mercado, marcar el cierre, spoofing, operaciones de lavado, anomalías de tamaño): detección determinista + banda de riesgo, una narrativa de analista escrita por el modelo, una evaluación de fundamento y un registro de auditoría completo — las alertas de alto riesgo o sin fundamento se escalan a una persona. |
 
 Más verticales (banca, gobierno) siguen el mismo esqueleto; adapta los detectores y conserva la gobernanza.
+
+## Pista del motor de reglas
+
+Una pista corta para construir un motor de reglas genérico y extensible: comandos pequeños y parametrizados son el conjunto de instrucciones, una regla es un programa escrito como datos y un comando orquestador es la unidad de control. Agregar una verificación es agregar datos; agregar una capacidad es un comando nuevo.
+
+| Peldaño | Proyecto | Qué construirás | Qué demuestra |
+|---------|----------|-----------------|---------------|
+| **09a** | [`09a-rule-engine-basics`](./projects/09a-rule-engine-basics) | Tres instrucciones por lotes y dos orquestadores que ejecutan cualquier regla dada como JSON, despachando comandos o compilando un pipeline en ejecución. | Una verificación nueva es dato, no código: la regla se valida antes de correr nada y el costo crece con los pasos, nunca con los documentos. |
 
 ## Ejecuta en tu propio Hub
 

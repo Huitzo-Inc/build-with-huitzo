@@ -135,6 +135,14 @@ Beyond the learning ladder, these are credible starting points for a real client
 
 More verticals (banking, government) follow the same skeleton; adapt the detectors and keep the governance.
 
+## Rule engine track
+
+A short track on building a generic, expandable rule engine: small parametrized commands are the instruction set, a rule is a program written as data, and one orchestrator command is the control unit. Adding a check is new data; adding a capability is one new command.
+
+| Rung | Project | What you will build | What it proves |
+|------|---------|---------------------|----------------|
+| **09a** | [`09a-rule-engine-basics`](./projects/09a-rule-engine-basics) | Three batch instructions and two orchestrators that run any rule given as JSON, by dispatching commands or by compiling a runtime pipeline. | A new check is data, not code: the rule is validated before anything runs, and the cost grows with the steps, never the documents. |
+
 ## Run on your own Hub
 
 Everything above runs and tests offline. To publish and run an example on a real Hub, two things matter.

@@ -1,0 +1,40 @@
+# In a real pack this file is generated from huitzo.yaml by `huitzo pack sync`.
+# It is committed here so the example is self-contained and CI can install it.
+[project]
+name = "rule-engine-basics"
+version = "0.1.0"
+description = "A small rule engine: instruction commands, rules as data, one orchestrator."
+requires-python = ">=3.11"
+# 1.0.0 is the first release that ships both ctx.commands and ctx.pipeline.create.
+dependencies = ["huitzo-sdk>=1.0.0"]
+authors = [{ name = "Huitzo" }]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "pytest-asyncio>=0.23", "mypy>=1.0", "ruff>=0.1"]
+
+[project.entry-points."huitzo.commands"]
+"@reef/rule-engine-basics/get-field" = "rule_engine_basics.commands.get_field:get_field"
+"@reef/rule-engine-basics/texts-equal" = "rule_engine_basics.commands.texts_equal:texts_equal"
+"@reef/rule-engine-basics/validate-shape" = "rule_engine_basics.commands.validate_shape:validate_shape"
+"@reef/rule-engine-basics/run-rule" = "rule_engine_basics.commands.run_rule:run_rule"
+"@reef/rule-engine-basics/run-rule-pipeline" = "rule_engine_basics.commands.run_rule_pipeline:run_rule_pipeline"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+sources = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120

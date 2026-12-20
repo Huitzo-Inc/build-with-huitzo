@@ -1,0 +1,5 @@
+[
+  {"type": "passport", "holder": {"name": "Ana Ruiz", "id": "A-1"}, "amount": 120.5, "issued": "2026-01-10"},
+  {"type": "utility-bill", "holder": {"name": "  ana ruiz ", "id": "A-1"}, "amount": 80, "issued": "2026-02-01"},
+  {"type": "bank-statement", "holder": {"name": "ANA RUIZ", "id": "A-1"}, "amount": 300, "issued": "2026-02-15"}
+]

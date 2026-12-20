@@ -1,0 +1,13 @@
+{
+  "id": "shape-check",
+  "description": "Every document has a holder, a numeric amount and an issue date",
+  "steps": [
+    {
+      "id": "shape",
+      "use": "validate-shape",
+      "with": {"required": {"holder": "object", "amount": "number", "issued": "string"}},
+      "input": {"records": "$documents"}
+    }
+  ],
+  "verdict": "$shape.valid"
+}

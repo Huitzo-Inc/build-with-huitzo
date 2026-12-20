@@ -1,0 +1,10 @@
+{
+  "id": "name-match-with-ids",
+  "description": "The holder name is the same on every document, and documents without a holder id are listed too",
+  "steps": [
+    {"id": "names", "use": "get-field", "with": {"path": "holder.name"}, "input": {"records": "$documents"}},
+    {"id": "ids", "use": "get-field", "with": {"path": "holder.id"}, "input": {"records": "$documents"}},
+    {"id": "same", "use": "texts-equal", "input": {"values": "$names.values"}}
+  ],
+  "verdict": "$same.equal"
+}
