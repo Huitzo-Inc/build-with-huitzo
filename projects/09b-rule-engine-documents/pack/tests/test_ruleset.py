@@ -114,9 +114,10 @@ async def test_all_and_any_verdicts_work_through_a_ruleset(ctx, world, rules):
     report = await _run(ctx, prefix="h/")
     passed = {r.rule_id: r.passed for r in report.rules}
     assert passed == {"both-checks": False, "either-check": True}
-    assert {(e.rule_id, e.path, e.step_id, e.problem) for e in report.evidence} == {
-        (rule_id, "h/1.json", "same-id", "holder.id differs from the other documents")
-        for rule_id in ("both-checks", "either-check")
+    # Two documents with different ids and no majority: both are blamed. Only the failed rule has evidence.
+    assert {(e.rule_id, e.path, e.step_id) for e in report.evidence} == {
+        ("both-checks", "h/0.json", "same-id"),
+        ("both-checks", "h/1.json", "same-id"),
     }
 
 
@@ -182,3 +183,78 @@ async def test_rules_are_read_from_the_tenant_scope_only(world, rules):
     assert len((await _run(colleague)).rules) == 1
     stranger = world.ctx(tenant=uuid4())
     assert "no saved rules" in (await _run(stranger)).problems[0]
+
+
+async def test_a_rule_that_passed_contributes_no_evidence(ctx, rules):
+    await seed_documents(SeedDocumentsArgs(), ctx)  # names differ in one file, ids all agree
+    await _save(ctx, rules.either, rules.name_match)
+    report = await _run(ctx)
+    passed = {r.rule_id: r.passed for r in report.rules}
+    assert passed == {"either-check": True, "name-match": False}
+    assert {e.rule_id for e in report.evidence} == {"name-match"}
+
+
+async def test_one_evidence_line_per_file_per_rule_keeping_the_earliest_reason(ctx, world, rules):
+    world.files.store["m/a.json"] = json.dumps({"holder": {"name": "Ana"}})
+    world.files.store["m/b.json"] = json.dumps({"holder": {}})
+    world.files.store["m/c.json"] = json.dumps({"holder": {"name": "Ana"}})
+    await _save(ctx, rules.name_match)
+    report = await _run(ctx, prefix="m/")
+    assert [(e.path, e.step_id, e.problem) for e in report.evidence] == [
+        ("m/b.json", "names", "missing field holder.name")
+    ]
+
+
+async def test_a_document_with_no_comparable_value_is_not_said_to_differ(ctx, world, rules):
+    world.files.store["n/a.json"] = json.dumps({"holder": {"name": "Ana"}})
+    world.files.store["n/b.json"] = json.dumps({"holder": {"name": "Ana"}})
+    world.files.store["n/c.json"] = json.dumps({"holder": {"name": True}})
+    await _save(ctx, rules.name_match)
+    report = await _run(ctx, prefix="n/")
+    assert [(e.path, e.problem) for e in report.evidence] == [
+        ("n/c.json", "holder.name: the document has no comparable value")
+    ]
+
+
+async def test_a_single_document_folder_can_pass_a_sameness_rule(ctx, world, rules):
+    world.files.store["one/a.json"] = json.dumps({"holder": {"name": "Ana"}})
+    await _save(ctx, rules.name_match)
+    assert (await _run(ctx, prefix="one/")).passed is True
+
+
+async def test_rule_ids_are_deduplicated_keeping_order(ctx, rules):
+    await seed_documents(SeedDocumentsArgs(), ctx)
+    await _save(ctx, rules.name_match, rules.shape_check)
+    report = await _run(ctx, rule_ids=["shape-check", "name-match", "shape-check"])
+    assert [r.rule_id for r in report.rules] == ["shape-check", "name-match"]
+    assert len(ctx.commands.calls) == 1 + 1 + 3
+
+
+async def test_an_invalid_rule_id_is_named_as_invalid_not_as_missing(ctx, rules):
+    await seed_documents(SeedDocumentsArgs(), ctx)
+    await _save(ctx, rules.name_match)
+    for bad in ("abc\n", "x" * 300, "../x"):
+        report = await _run(ctx, rule_ids=[bad])
+        assert report.passed is False and report.rules == []
+        assert len(report.problems) == 1
+        assert "is not a valid rule id" in report.problems[0] and "No saved rule" not in report.problems[0]
+        assert ctx.commands.calls == []
+    missing = await _run(ctx, rule_ids=["fine-but-absent"])
+    assert missing.problems == ["No saved rule 'fine-but-absent'."]
+
+
+async def test_a_prefix_that_the_file_client_would_refuse_is_a_clean_problem(ctx, rules):
+    await _save(ctx, rules.name_match)
+    for bad in ("/etc", "../secrets", "a/../../b", "x\x00y"):
+        report = await _run(ctx, prefix=bad)
+        assert report.passed is False and report.rules == []
+        assert len(report.problems) == 1
+        assert ctx.commands.calls == []
+
+
+async def test_a_prefix_covers_subfolders_too(ctx, world, rules, docs):
+    for i, doc in enumerate(docs.match):
+        world.files.store[f"top/{'sub/' if i else ''}{i}.json"] = json.dumps(doc)
+    await _save(ctx, rules.name_match)
+    assert len((await _run(ctx, prefix="top/")).documents) == 3
+    assert len((await _run(ctx, prefix="top/sub/")).documents) == 2

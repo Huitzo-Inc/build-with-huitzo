@@ -9,11 +9,11 @@ from __future__ import annotations
 from typing import Any
 
 from huitzo_sdk import Context, command
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from rule_engine_documents.engine import validate_rule
 from rule_engine_documents.models import Rule
-from rule_engine_documents.references import ID_PATTERN
+from rule_engine_documents.references import valid_id
 from rule_engine_documents.store import as_json, rules_collection
 
 
@@ -61,7 +61,7 @@ async def list_rules(args: ListRulesArgs, ctx: Context) -> ListRulesResult:
     for rule_id in await rules.ids():
         try:
             rule = await rules.get(rule_id)
-        except ValueError:  # a stored rule that no longer fits the model is still listed
+        except ValidationError:  # a stored rule that no longer fits the model is still listed
             summaries.append(RuleSummary(id=rule_id, description="(unreadable: saved in an older format)"))
             continue
         if rule is not None:
@@ -76,26 +76,36 @@ class RuleIdArgs(BaseModel):
 class GetRuleResult(BaseModel):
     found: bool
     rule: dict[str, Any] | None = Field(description="The rule as JSON, or null when there is none.")
+    problems: list[str] = Field(default_factory=list, description="Why the id was refused, if it was.")
 
 
-def _valid_id(rule_id: str) -> bool:
-    return bool(ID_PATTERN.match(rule_id))
+def bad_id_problem(rule_id: str) -> str:
+    shown = rule_id.replace("\n", "\\n")
+    shown = shown if len(shown) <= 40 else shown[:40] + "..."
+    return f"'{shown}' is not a valid rule id: 1 to 64 characters, lower-case letters, digits, '-' or '_'."
 
 
 @command("get-rule", namespace="reef", timeout=30, description="Read one saved rule.")
 async def get_rule(args: RuleIdArgs, ctx: Context) -> GetRuleResult:
     """One saved rule, as the JSON a person would write."""
-    rule = await rules_collection(ctx).get(args.rule_id) if _valid_id(args.rule_id) else None
+    if not valid_id(args.rule_id):
+        return GetRuleResult(found=False, rule=None, problems=[bad_id_problem(args.rule_id)])
+    try:
+        rule = await rules_collection(ctx).get(args.rule_id)
+    except ValidationError:
+        return GetRuleResult(found=False, rule=None, problems=["The saved rule no longer fits the rule format."])
     return GetRuleResult(found=rule is not None, rule=as_json(rule) if rule else None)
 
 
 class DeleteRuleResult(BaseModel):
     rule_id: str
     deleted: bool
+    problems: list[str] = Field(default_factory=list, description="Why the id was refused, if it was.")
 
 
 @command("delete-rule", namespace="reef", timeout=30, description="Delete one saved rule.")
 async def delete_rule(args: RuleIdArgs, ctx: Context) -> DeleteRuleResult:
     """Remove a saved rule. Reports whether it existed."""
-    deleted = await rules_collection(ctx).delete(args.rule_id) if _valid_id(args.rule_id) else False
-    return DeleteRuleResult(rule_id=args.rule_id, deleted=deleted)
+    if not valid_id(args.rule_id):
+        return DeleteRuleResult(rule_id=args.rule_id, deleted=False, problems=[bad_id_problem(args.rule_id)])
+    return DeleteRuleResult(rule_id=args.rule_id, deleted=await rules_collection(ctx).delete(args.rule_id))

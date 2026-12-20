@@ -9,13 +9,15 @@ from __future__ import annotations
 from typing import Any
 
 from huitzo_sdk import Context, command
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from rule_engine_documents.commands.load_documents import LoadDocumentsResult
+from rule_engine_documents.commands.rules import bad_id_problem
 from rule_engine_documents.engine import refused, run_steps, validate_rule
 from rule_engine_documents.evidence import collect
 from rule_engine_documents.models import Evidence, Rule, RuleReport, RulesetReport
-from rule_engine_documents.samples import DEFAULT_PREFIX, with_prefix
+from rule_engine_documents.references import valid_id
+from rule_engine_documents.samples import DEFAULT_PREFIX, prefix_problem, with_prefix
 from rule_engine_documents.store import rules_collection
 
 
@@ -33,17 +35,17 @@ def _empty_report(rule_id: str, problems: list[str]) -> RuleReport:
 async def _load_rules(ctx: Context, rule_ids: list[str] | None) -> tuple[list[Rule | RuleReport], list[str]]:
     """Saved rules by id. A rule that cannot be read comes back as a failed report, not an error."""
     rules = rules_collection(ctx)
-    wanted = rule_ids if rule_ids is not None else await rules.ids()
+    wanted = list(dict.fromkeys(rule_ids)) if rule_ids is not None else await rules.ids()  # in order, once each
     loaded: list[Rule | RuleReport] = []
     problems: list[str] = []
     for rule_id in wanted:
+        if not valid_id(rule_id):
+            problems.append(bad_id_problem(rule_id))
+            continue
         try:
             rule = await rules.get(rule_id)
-        except ValueError:
+        except ValidationError:
             loaded.append(_empty_report(rule_id, ["The saved rule no longer fits the rule format."]))
-            continue
-        except Exception as exc:  # noqa: BLE001 - e.g. an id that is not a valid key
-            problems.append(f"Rule '{rule_id}' could not be read: {type(exc).__name__}.")
             continue
         if rule is None:
             problems.append(f"No saved rule '{rule_id}'.")
@@ -62,6 +64,8 @@ async def run_ruleset(args: RunRulesetArgs, ctx: Context) -> RulesetReport:
             prefix=prefix, documents=documents or [], passed=False, rules=[], evidence=[], problems=problems
         )
 
+    if (problem := prefix_problem(prefix)) is not None:
+        return refuse([problem])
     loaded_rules, problems = await _load_rules(ctx, args.rule_ids)
     if problems:
         return refuse(problems)

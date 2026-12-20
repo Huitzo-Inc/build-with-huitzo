@@ -37,3 +37,14 @@ def with_prefix(prefix: str) -> str:
     """A folder prefix that always ends in a slash (and is never empty)."""
     prefix = prefix.strip() or DEFAULT_PREFIX
     return prefix if prefix.endswith("/") else prefix + "/"
+
+
+def prefix_problem(prefix: str) -> str | None:
+    """Why a folder prefix is refused, mirroring the file client: relative, no traversal, no null bytes."""
+    if "\x00" in prefix:
+        return "The folder prefix contains a null byte."
+    if prefix.startswith("/"):
+        return "The folder prefix must be relative (no leading slash)."
+    if ".." in prefix.replace("\\", "/").split("/"):
+        return "The folder prefix must not contain '..'."
+    return None

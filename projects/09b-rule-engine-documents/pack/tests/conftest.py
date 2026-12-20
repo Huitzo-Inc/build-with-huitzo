@@ -21,7 +21,7 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from huitzo_sdk.errors import CommandNotFoundError
+from huitzo_sdk.errors import CommandNotFoundError, ValidationError
 from huitzo_sdk.testing import Harness
 
 PACK_DIR = Path(__file__).resolve().parent.parent
@@ -73,19 +73,32 @@ class FakeCommands:
         return [name for name, _ in self.calls]
 
 
+def _validate_path(path: str) -> None:
+    """The real FileClient's rule (huitzo_sdk.integrations.files), so a bad path cannot hide here."""
+    if "\x00" in path:
+        raise ValidationError(field="path", value=path, message="Path contains null bytes")
+    if path.startswith("/"):
+        raise ValidationError(field="path", value=path, message="Absolute paths not allowed")
+    if ".." in path.replace("\\", "/").split("/"):
+        raise ValidationError(field="path", value=path, message="Path traversal not allowed")
+
+
 class FakeFiles:
-    """The four ctx.files calls the pack uses, over a dict."""
+    """The ctx.files calls the pack uses, over a dict, with the real client's path checks."""
 
     def __init__(self) -> None:
         self.store: dict[str, str] = {}
 
     async def write(self, path: str, content: str) -> None:
+        _validate_path(path)
         self.store[path] = content
 
     async def list(self, prefix: str = "") -> list[dict[str, Any]]:
+        _validate_path(prefix)
         return [{"path": p} for p in sorted(self.store) if p.startswith(prefix)]
 
     async def read_json(self, path: str) -> Any:
+        _validate_path(path)
         return json.loads(self.store[path])
 
     async def delete(self, path: str) -> None:

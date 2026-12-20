@@ -14,8 +14,10 @@ from typing import Any, Union, get_args, get_origin
 from pydantic import BaseModel
 
 DOCUMENTS = "documents"
-ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
-_REF_PATTERN = re.compile(r"^\$([a-z0-9][a-z0-9_-]*)(?:\.([A-Za-z_][A-Za-z0-9_]*))?$")
+MAX_ID_LENGTH = 64
+ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+
+_REF_PATTERN = re.compile(r"\$([a-z0-9][a-z0-9_-]{0,63})(?:\.([A-Za-z_][A-Za-z0-9_]*))?")
 
 
 @dataclass(frozen=True)
@@ -28,9 +30,14 @@ class Reference:
         return self.step == DOCUMENTS and self.field is None
 
 
+def valid_id(text: str) -> bool:
+    """A rule or step id: lower-case letters, digits, '-' or '_', at most 64 characters, whole string."""
+    return ID_PATTERN.fullmatch(text) is not None
+
+
 def parse_reference(text: str) -> Reference | None:
     """Parse a reference, or None when the text is not one."""
-    match = _REF_PATTERN.match(text)
+    match = _REF_PATTERN.fullmatch(text)
     if match is None:
         return None
     step, field = match.group(1), match.group(2)

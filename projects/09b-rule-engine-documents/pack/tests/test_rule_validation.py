@@ -172,3 +172,41 @@ async def test_a_rule_with_no_steps_is_refused(ctx, rules, docs):
 async def test_empty_documents_are_refused_without_dispatching(ctx, rules):
     report = await _refused(ctx, rules.name_match, [])
     assert "No documents" in report.problems[0]
+
+
+async def test_texts_equal_cannot_be_given_its_values_through_with(ctx, rules, docs):
+    # A fixed list would make the evidence blame a file for a value no file contains.
+    rule = _mutated(rules.name_match, lambda r: r["steps"][2].update({"with": {"values": ["a", "b"]}, "input": {}}))
+    report = await _refused(ctx, rule, docs.match)
+    assert any("'values' is a batch input of 'texts-equal'" in p and "not through 'with'" in p for p in report.problems)
+
+
+async def test_validate_shape_cannot_be_given_its_records_through_with(ctx, rules, docs):
+    rule = _mutated(
+        rules.shape_check,
+        lambda r: r["steps"][0].update({"with": {"required": {}, "records": [{"a": 1}]}, "input": {}}),
+    )
+    report = await _refused(ctx, rule, docs.match)
+    assert any("'records' is a batch input of 'validate-shape'" in p for p in report.problems)
+
+
+async def test_other_parameters_may_still_be_fixed_through_with(ctx, rules, docs):
+    from rule_engine_documents.engine import validate_rule
+    from rule_engine_documents.models import Rule
+
+    assert validate_rule(Rule.model_validate(rules.shape_check)) == []
+    assert validate_rule(Rule.model_validate(rules.name_match)) == []
+
+
+@pytest.mark.parametrize("bad", ["abc\n", "x" * 300, "../x"])
+async def test_a_bad_rule_id_or_step_id_is_a_problem_never_an_exception(ctx, rules, docs, bad):
+    report = await _refused(ctx, _mutated(rules.name_match, lambda r: r.update(id=bad)), docs.match)
+    assert "Rule id" in report.problems[0]
+    report = await _refused(ctx, _mutated(rules.name_match, lambda r: r["steps"][0].update(id=bad)), docs.match)
+    assert any("the id must be" in p for p in report.problems)
+
+
+async def test_a_reference_with_a_trailing_newline_is_not_a_reference(ctx, rules, docs):
+    rule = _mutated(rules.name_match, lambda r: r["steps"][1]["input"].update(values="$names.values\n"))
+    report = await _refused(ctx, rule, docs.match)
+    assert "not a reference" in report.problems[0]

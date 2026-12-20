@@ -25,9 +25,17 @@ def subject_of(rule: Rule, step: Step) -> str:
 
 
 def collect(rule: Rule, report: RuleReport, paths: list[str]) -> list[Evidence]:
-    """One entry per flagged document per step. An index with no path is left out, never guessed."""
+    """Why each file failed this rule. Nothing for a rule that passed.
+
+    One entry per flagged file: the earliest step that flagged it supplies the reason(s), so
+    a missing field is reported once, as missing, and not again as "differs" further down.
+    An index with no path is left out, never guessed.
+    """
+    if report.passed:
+        return []
     steps = {s.id: s for s in rule.steps}
     found: list[Evidence] = []
+    blamed: dict[str, str] = {}  # path -> the step that blamed it first
     for record in report.steps:
         if not record.ok:
             continue
@@ -35,6 +43,9 @@ def collect(rule: Rule, report: RuleReport, paths: list[str]) -> list[Evidence]:
         instruction = INSTRUCTIONS[step.use]
         result: Any = instruction.result_model.model_validate(record.output)
         for index, reason in instruction.explain(result, subject_of(rule, step)):
-            if 0 <= index < len(paths):
-                found.append(Evidence(path=paths[index], rule_id=rule.id, step_id=step.id, problem=reason))
+            if not 0 <= index < len(paths):
+                continue
+            path = paths[index]
+            if blamed.setdefault(path, step.id) == step.id:
+                found.append(Evidence(path=path, rule_id=rule.id, step_id=step.id, problem=reason))
     return found

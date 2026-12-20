@@ -1,4 +1,4 @@
-<!-- i18n-source-sha: 52cb11d2059af787795b6db46385c6dc5ed4c4f93dc63f4d3adba611c3f1a5ca -->
+<!-- i18n-source-sha: ae5fd5bbb6289e66ef44e2a39bbfecbca2ce218f943128adb6bb99c6bb2a8380 -->
 <!-- Traducción revisada de README.md. No edites contenido aquí: actualiza el inglés y vuelve a generar. Ver ../../.translation/README.md. -->
 
 # Pista del motor de reglas, parte 2: rule-engine-documents
@@ -31,7 +31,7 @@ pip install -e ".[dev]"
 pytest                  # pruebas sin conexión de este pack (lo que corre CI)
 ```
 
-Deberías ver noventa y ocho pruebas en verde. Corren sin red, sin Hub y sin modelo. El almacenamiento es el almacenamiento en memoria del propio SDK (`huitzo_sdk.testing`), así que las reglas guardadas se comportan exactamente como en un Hub, incluido el alcance por tenant. El SDK no trae un mock para `ctx.files` ni para `ctx.commands`, así que `tests/conftest.py` construye dos fakes pequeños.
+Deberías ver ciento veintinueve pruebas en verde. Corren sin red, sin Hub y sin modelo. El almacenamiento es el almacenamiento en memoria del propio SDK (`huitzo_sdk.testing`), así que las reglas guardadas se comportan exactamente como en un Hub, incluido el alcance por tenant. El SDK no trae un mock para `ctx.files` ni para `ctx.commands`, así que `tests/conftest.py` construye dos fakes pequeños.
 
 ## Qué contiene
 
@@ -55,7 +55,7 @@ pack/
     engine.py, references.py           validar una regla, resolver referencias, ejecutar los pasos
     evidence.py                        convertir índices marcados en archivos y razones
     store.py                           las reglas guardadas del tenant, como colección declarada
-  tests/                               98 pruebas sin conexión
+  tests/                               129 pruebas sin conexión
 ```
 
 Aquí vive un solo estilo de orquestador, el que despacha comandos con `ctx.commands`. El orquestador respaldado por pipeline está en la [parte 1](../09a-rule-engine-basics).
@@ -64,7 +64,7 @@ Aquí vive un solo estilo de orquestador, el que despacha comandos con `ctx.comm
 
 `seed-documents` escribe tres documentos de ejemplo de alta de cliente en una carpeta (por defecto `rule-engine/onboarding/`), para que el ejemplo corra en un Hub nuevo. Dos están mal a propósito: el estado de cuenta escribe distinto el nombre del titular, y el recibo de servicios trae un número donde debería ir la dirección.
 
-`load-documents` lee una carpeta con `ctx.files.list` y `ctx.files.read_json`. Un archivo que no es un objeto JSON no provoca una falla: aparece en una lista `skipped` con la razón, y la ejecución del conjunto de reglas lo reporta.
+`load-documents` lee todo lo que hay bajo un prefijo, subcarpetas incluidas, con `ctx.files.list` y `ctx.files.read_json`. El prefijo debe ser relativo y no contener `..` (las mismas reglas del cliente de archivos); uno inválido vuelve como un problema legible, no como una excepción. Un archivo que no es un objeto JSON no provoca una falla: aparece en una lista `skipped` con la razón, y la ejecución del conjunto de reglas lo reporta.
 
 ```json
 {"records": [{...}, {...}], "paths": ["rule-engine/onboarding/bank-statement.json", "..."], "skipped": []}
@@ -134,7 +134,9 @@ El alcance por tenant significa que todos en el tenant ven las mismas reglas y n
 }
 ```
 
-El reporte propio de cada regla (pasos, salidas, duraciones) está en `rules`. La evidencia es lo que lee una persona: archivo, regla, paso, razón. Un campo faltante se lee "missing field holder.name".
+El reporte propio de cada regla (pasos, salidas, duraciones) está en `rules`. La evidencia es lo que lee una persona: archivo, regla, paso, razón. Aparece solo para las reglas que fallaron, y un archivo recibe una línea por regla, la del paso más temprano que lo marcó (así un campo faltante se lee "missing field holder.name" una vez, y no otra vez como "differs"). Un documento cuyo valor no es texto ni número se lee "has no comparable value".
+
+Una carpeta con un solo documento puede pasar una regla de igualdad: sin nada con qué discrepar, pasa.
 
 `passed` es verdadero solo cuando todas las reglas pasaron y todos los archivos se pudieron leer. Estos casos no hacen fallar la ejecución; se reportan en `problems`:
 
@@ -144,7 +146,9 @@ El reporte propio de cada regla (pasos, salidas, duraciones) está en `rules`. L
 
 ## Una instrucción más, y lógica plana en el veredicto
 
-`normalize-text` limpia un lote de valores para poder compararlos con justicia: quita acentos, colapsa tramos de espacios y pasa a minúsculas (cada opción se puede desactivar). Todo lo que no sea texto o número sale como null. El `name-match` de ejemplo la usa entre `get-field` y `texts-equal`, así que "José Ruiz", "  jose  RUIZ " y "Jose Ruiz" son la misma persona.
+Dos cosas que el motor ahora rechaza, porque de otro modo la evidencia sería incorrecta. Una regla no puede fijar una entrada por lote (`values`, `records`) mediante `with`: esas vienen de `$documents` o de un paso anterior mediante `input`, de modo que cada valor se rastrea hasta un documento. Y `texts-equal` culpa a todos los documentos cuando ningún valor es compartido por más de uno (tres nombres distintos) o cuando dos grupos empatan, porque nadie es la excepción; con una mayoría clara culpa solo a la minoría.
+
+`normalize-text` limpia un lote de valores para poder compararlos con justicia: quita acentos, colapsa tramos de espacios y pasa a minúsculas (cada opción se puede desactivar). Todo lo que no sea texto o número sale como null. El `name-match` de ejemplo la usa entre `get-field` y `texts-equal`, así que en la carpeta de ejemplo "José Ruiz" y "  jose  RUIZ " son la misma persona, mientras que "Jose Ruis" no lo es.
 
 Un veredicto es una sola referencia o una combinación plana de referencias:
 

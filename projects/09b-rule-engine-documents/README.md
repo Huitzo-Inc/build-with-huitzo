@@ -28,7 +28,7 @@ pip install -e ".[dev]"
 pytest                  # offline tests for this pack (what CI runs)
 ```
 
-You should see ninety-eight passing tests. They run with no network, no Hub and no model. Storage is the SDK's own in-memory storage (`huitzo_sdk.testing`), so saved rules behave exactly as they do on a Hub, including tenant scoping. The SDK has no mock for `ctx.files` or `ctx.commands`, so `tests/conftest.py` builds two small fakes.
+You should see one hundred and twenty-nine passing tests. They run with no network, no Hub and no model. Storage is the SDK's own in-memory storage (`huitzo_sdk.testing`), so saved rules behave exactly as they do on a Hub, including tenant scoping. The SDK has no mock for `ctx.files` or `ctx.commands`, so `tests/conftest.py` builds two small fakes.
 
 ## What is inside
 
@@ -52,7 +52,7 @@ pack/
     engine.py, references.py           validate a rule, resolve references, run the steps
     evidence.py                        turn flagged indexes into files and reasons
     store.py                           the tenant's saved rules, as a declared collection
-  tests/                               98 offline tests
+  tests/                               129 offline tests
 ```
 
 Only one orchestrator style lives here, dispatching commands with `ctx.commands`. The pipeline-backed orchestrator is in [part 1](../09a-rule-engine-basics).
@@ -61,7 +61,7 @@ Only one orchestrator style lives here, dispatching commands with `ctx.commands`
 
 `seed-documents` writes three sample onboarding documents under a folder (default `rule-engine/onboarding/`), so the example runs on a fresh Hub. Two of them are wrong on purpose: the bank statement spells the holder's name differently, and the utility bill has a number where the address should be.
 
-`load-documents` reads a folder back with `ctx.files.list` and `ctx.files.read_json`. A file that is not a JSON object is not a crash: it comes back in a `skipped` list with the reason, and the ruleset run reports it.
+`load-documents` reads back everything under a prefix, subfolders included, with `ctx.files.list` and `ctx.files.read_json`. The prefix must be relative and must not contain `..` (the same rules as the file client); a bad one comes back as a readable problem, not an exception. A file that is not a JSON object is not a crash: it comes back in a `skipped` list with the reason, and the ruleset run reports it.
 
 ```json
 {"records": [{...}, {...}], "paths": ["rule-engine/onboarding/bank-statement.json", "..."], "skipped": []}
@@ -131,7 +131,9 @@ Tenant scope means everyone in the tenant sees the same rules and no other tenan
 }
 ```
 
-Each rule's own report (steps, outputs, durations) is in `rules`. Evidence is the part a person reads: file, rule, step, reason. A missing field reads "missing field holder.name".
+Each rule's own report (steps, outputs, durations) is in `rules`. Evidence is the part a person reads: file, rule, step, reason. It appears only for rules that failed, and a file gets one line per rule, from the earliest step that flagged it (so a missing field reads "missing field holder.name" once, not again as "differs"). A document whose value is not text or a number reads "has no comparable value".
+
+A folder with a single document can pass a sameness rule: with nothing to disagree with, it passes.
 
 `passed` is true only when every rule passed and every file was readable. These cases do not crash the run; they are reported in `problems`:
 
@@ -141,7 +143,9 @@ Each rule's own report (steps, outputs, durations) is in `rules`. Evidence is th
 
 ## One more instruction, and flat verdict logic
 
-`normalize-text` cleans a batch of values so they can be compared fairly: it strips accents, collapses runs of spaces and lower-cases (each switchable). Anything that is not a string or a number comes out as null. The sample `name-match` uses it between `get-field` and `texts-equal`, so "José Ruiz", "  jose  RUIZ " and "Jose Ruiz" are the same person.
+Two things the engine now refuses, because evidence would otherwise be wrong. A rule cannot set a batch input (`values`, `records`) through `with`: those come from `$documents` or an earlier step through `input`, so every value traces back to a document. And `texts-equal` blames every document when no value is shared by more than one of them (three different names) or when two groups tie, since nobody is the odd one out; with a clear majority it blames only the minority.
+
+`normalize-text` cleans a batch of values so they can be compared fairly: it strips accents, collapses runs of spaces and lower-cases (each switchable). Anything that is not a string or a number comes out as null. The sample `name-match` uses it between `get-field` and `texts-equal`, so "José Ruiz" and "  jose  RUIZ " are the same person in the seeded folder, while "Jose Ruis" is not.
 
 A verdict is either one reference or a flat combination of references:
 

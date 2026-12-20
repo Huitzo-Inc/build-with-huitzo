@@ -58,3 +58,27 @@ async def test_load_keeps_records_and_paths_aligned_when_a_file_is_skipped(ctx, 
     result = await load_documents(LoadDocumentsArgs(prefix="d/"), ctx)
     assert result.paths == ["d/a.json", "d/c.json"]
     assert [r["n"] for r in result.records] == ["a", "c"]
+
+
+async def test_an_empty_prefix_means_the_default_folder(ctx, world):
+    from rule_engine_documents.samples import with_prefix
+
+    assert with_prefix("") == with_prefix("   ") == DEFAULT_PREFIX
+    result = await seed_documents(SeedDocumentsArgs(prefix=""), ctx)
+    assert result.prefix == DEFAULT_PREFIX and all(p.startswith(DEFAULT_PREFIX) for p in world.files.store)
+
+
+async def test_a_bad_prefix_is_a_problem_in_seed_and_load_not_an_exception(ctx, world):
+    for bad in ("/abs", "../up", "a/../b", "x\x00y"):
+        seeded = await seed_documents(SeedDocumentsArgs(prefix=bad), ctx)
+        assert seeded.paths == [] and len(seeded.problems) == 1
+        loaded = await load_documents(LoadDocumentsArgs(prefix=bad), ctx)
+        assert loaded.records == [] and len(loaded.problems) == 1
+    assert world.files.store == {}
+
+
+async def test_load_reads_subfolders_under_the_prefix(ctx, world):
+    world.files.store["top/a.json"] = json.dumps({"n": 1})
+    world.files.store["top/deeper/b.json"] = json.dumps({"n": 2})
+    result = await load_documents(LoadDocumentsArgs(prefix="top"), ctx)
+    assert result.paths == ["top/a.json", "top/deeper/b.json"]

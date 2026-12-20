@@ -82,3 +82,29 @@ async def test_rules_are_scoped_to_the_tenant_not_the_user(world, rules):
     assert (await get_rule(RuleIdArgs(rule_id="name-match"), stranger)).found is False
     assert (await delete_rule(RuleIdArgs(rule_id="name-match"), stranger)).deleted is False
     assert (await get_rule(RuleIdArgs(rule_id="name-match"), mine)).found is True
+
+
+async def test_a_bad_rule_id_is_refused_by_every_command_without_an_exception(ctx, rules):
+    for bad in ("abc\n", "x" * 300, "../x"):
+        saved = await save_rule(_save(dict(rules.name_match, id=bad)), ctx)
+        assert saved.saved is False and "Rule id" in saved.problems[0]
+        got = await get_rule(RuleIdArgs(rule_id=bad), ctx)
+        assert got.found is False and "is not a valid rule id" in got.problems[0]
+        gone = await delete_rule(RuleIdArgs(rule_id=bad), ctx)
+        assert gone.deleted is False and "is not a valid rule id" in gone.problems[0]
+    assert await ctx.storage.list("", scope="tenant") == []
+
+
+async def test_the_longest_allowed_id_is_accepted(ctx, rules):
+    assert (await save_rule(_save(dict(rules.name_match, id="a" * 64)), ctx)).saved is True
+    assert (await save_rule(_save(dict(rules.name_match, id="a" * 65)), ctx)).saved is False
+
+
+async def test_list_rules_still_lists_a_rule_saved_in_an_older_format(ctx, rules):
+    await save_rule(_save(rules.name_match), ctx)
+    await ctx.storage.save("rules/old", {"junk": True}, scope="tenant")
+    listed = {r.id: r.description for r in (await list_rules(ListRulesArgs(), ctx)).rules}
+    assert listed["name-match"] == rules.name_match["description"]
+    assert listed["old"].startswith("(unreadable")
+    got = await get_rule(RuleIdArgs(rule_id="old"), ctx)
+    assert got.found is False and got.problems == ["The saved rule no longer fits the rule format."]

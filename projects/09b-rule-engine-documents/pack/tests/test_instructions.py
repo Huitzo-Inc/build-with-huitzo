@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from rule_engine_documents.commands.get_field import GetFieldArgs, get_field
 from rule_engine_documents.commands.normalize_text import NormalizeTextArgs, normalize_text
 from rule_engine_documents.commands.texts_equal import TextsEqualArgs, texts_equal
-from rule_engine_documents.commands.validate_shape import ValidateShapeArgs, validate_shape
+from rule_engine_documents.commands.validate_shape import ValidateShapeArgs, failing_indexes, validate_shape
 
 
 async def test_get_field_reads_a_dotted_path_for_every_record(ctx):
@@ -48,7 +48,7 @@ async def test_texts_equal_case_sensitive_mode_keeps_case(ctx):
     result = await texts_equal(TextsEqualArgs(values=["Ana", "ana"], case_sensitive=True), ctx)
     assert result.equal is False
     assert result.values == ["Ana", "ana"]
-    assert len(result.outliers) == 1
+    assert result.outliers == [0, 1]  # two different values, no majority: nobody is the odd one out
 
 
 async def test_texts_equal_a_null_is_never_equal_to_anything(ctx):
@@ -131,3 +131,37 @@ async def test_normalize_text_each_switch_can_be_turned_off(ctx):
 async def test_normalize_text_passes_non_text_through_as_null(ctx):
     result = await normalize_text(NormalizeTextArgs(values=[None, True, {"a": 1}, [1], 7, "x"]), ctx)
     assert result.values == [None, None, None, None, "7", "x"]
+
+
+async def test_texts_equal_with_no_shared_value_blames_every_document(ctx):
+    result = await texts_equal(TextsEqualArgs(values=["ana", "luis", "marta"]), ctx)
+    assert result.equal is False
+    assert result.outliers == [0, 1, 2]
+
+
+async def test_texts_equal_with_a_strict_majority_blames_only_the_minority(ctx):
+    result = await texts_equal(TextsEqualArgs(values=["ana", "ana", "ana", "luis"]), ctx)
+    assert result.outliers == [3]
+    assert (await texts_equal(TextsEqualArgs(values=["a", "a", "b", "c"]), ctx)).outliers == [2, 3]
+
+
+async def test_texts_equal_with_an_exact_tie_blames_every_document(ctx):
+    result = await texts_equal(TextsEqualArgs(values=["ana", "luis", "ana", "luis"]), ctx)
+    assert result.outliers == [0, 1, 2, 3]
+
+
+async def test_texts_equal_a_single_comparable_value_is_equal(ctx):
+    assert (await texts_equal(TextsEqualArgs(values=["ana"]), ctx)).equal is True
+
+
+async def test_texts_equal_says_which_indexes_have_no_comparable_value(ctx):
+    result = await texts_equal(TextsEqualArgs(values=["a", None, "a", {"x": 1}]), ctx)
+    assert result.uncomparable == [1, 3]
+    assert result.outliers == [1, 3]
+
+
+async def test_validate_shape_lists_a_record_with_several_failures_once(ctx):
+    args = ValidateShapeArgs(records=[{}, {"a": 1}], required={"a": "string", "b": "string"})
+    result = await validate_shape(args, ctx)
+    assert len(result.failures) == 4
+    assert failing_indexes(result) == [0, 1]
