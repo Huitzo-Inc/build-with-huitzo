@@ -177,3 +177,19 @@ async def test_a_duplicate_step_id_reports_only_the_duplicate(ctx, rules, docs):
     rule = _mutated(rules.name_match, lambda r: (r["steps"][1].update(id="names"), r.update(verdict="$names.equal")))
     report = await _refused(ctx, rule, docs.match)
     assert report.problems == ["Step 'names': duplicate step id."]
+
+
+async def test_texts_equal_cannot_be_given_its_values_through_with(ctx, rules, docs):
+    # A fixed list would make failing_documents blame a document for a value no document holds.
+    rule = _mutated(rules.name_match, lambda r: r["steps"][1].update({"with": {"values": ["a", "b"]}, "input": {}}))
+    report = await _refused(ctx, rule, docs.match)
+    assert any("'values' is a batch input of 'texts-equal'" in p and "not through 'with'" in p for p in report.problems)
+
+
+async def test_validate_shape_cannot_be_given_its_records_through_with(ctx, rules, docs):
+    rule = _mutated(
+        rules.shape_check,
+        lambda r: r["steps"][0].update({"with": {"required": {}, "records": [{"a": 1}]}, "input": {}}),
+    )
+    report = await _refused(ctx, rule, docs.match)
+    assert any("'records' is a batch input of 'validate-shape'" in p for p in report.problems)

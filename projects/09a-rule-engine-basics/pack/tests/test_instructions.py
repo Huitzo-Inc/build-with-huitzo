@@ -47,7 +47,7 @@ async def test_texts_equal_case_sensitive_mode_keeps_case(ctx):
     result = await texts_equal(TextsEqualArgs(values=["Ana", "ana"], case_sensitive=True), ctx)
     assert result.equal is False
     assert result.values == ["Ana", "ana"]
-    assert len(result.outliers) == 1
+    assert result.outliers == [0, 1]  # two different values, no majority: nobody is the odd one out
 
 
 async def test_texts_equal_a_null_is_never_equal_to_anything(ctx):
@@ -113,3 +113,24 @@ async def test_texts_equal_compares_only_strings_and_numbers(ctx):
         assert flagged.outliers == [1]
         assert flagged.values[1] == ""
     assert (await texts_equal(TextsEqualArgs(values=[True, True]), ctx)).equal is False
+
+
+async def test_texts_equal_with_no_shared_value_blames_every_document(ctx):
+    result = await texts_equal(TextsEqualArgs(values=["ana", "luis", "marta"]), ctx)
+    assert result.equal is False
+    assert result.outliers == [0, 1, 2]
+
+
+async def test_texts_equal_with_a_strict_majority_blames_only_the_minority(ctx):
+    result = await texts_equal(TextsEqualArgs(values=["ana", "ana", "ana", "luis"]), ctx)
+    assert result.outliers == [3]
+    assert (await texts_equal(TextsEqualArgs(values=["a", "a", "b", "c"]), ctx)).outliers == [2, 3]
+
+
+async def test_texts_equal_with_an_exact_tie_blames_every_document(ctx):
+    result = await texts_equal(TextsEqualArgs(values=["ana", "luis", "ana", "luis"]), ctx)
+    assert result.outliers == [0, 1, 2, 3]
+
+
+async def test_texts_equal_a_single_comparable_value_is_equal(ctx):
+    assert (await texts_equal(TextsEqualArgs(values=["ana"]), ctx)).equal is True

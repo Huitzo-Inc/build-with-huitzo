@@ -56,19 +56,27 @@ def validate_rule(rule: Rule) -> list[str]:
             known = ", ".join(sorted(INSTRUCTIONS))
             problems.append(f"{where}: unknown instruction '{step.use}'. Available: {known}.")
         else:
-            problems.extend(_check_step(step, instruction.args_model, seen, all_ids))
+            problems.extend(_check_step(step, instruction.args_model, instruction.inputs, seen, all_ids))
         seen.setdefault(step.id, step.use if instruction else "")
 
     problems.extend(_check_verdict(rule, seen))
     return problems
 
 
-def _check_step(step: Step, args_model: type[BaseModel], seen: dict[str, str], all_ids: list[str]) -> list[str]:
+def _check_step(
+    step: Step, args_model: type[BaseModel], inputs: tuple[str, ...], seen: dict[str, str], all_ids: list[str]
+) -> list[str]:
     where = f"Step '{step.id}'"
     problems: list[str] = []
     fields = args_model.model_fields
 
     for key, value in step.with_.items():
+        if key in inputs:
+            problems.append(
+                f"{where}: '{key}' is a batch input of '{step.use}'. Set it through 'input' from '$documents' "
+                f"or an earlier step, not through 'with', so every value traces back to a document."
+            )
+            continue
         if key not in fields:
             problems.append(f"{where}: '{step.use}' has no parameter '{key}' (parameters: {', '.join(fields)}).")
             continue

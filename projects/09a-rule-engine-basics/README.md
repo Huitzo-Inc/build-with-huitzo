@@ -32,7 +32,7 @@ pip install -e ".[dev]"
 pytest                  # offline tests for this pack (what CI runs)
 ```
 
-You should see seventy-five passing tests. They run with no network, no Hub and no model: this pack calls no model at all, so every answer is reproducible. The SDK has no mock for `ctx.commands` or `ctx.pipeline`, so `tests/conftest.py` builds two small fakes that route to this pack's real commands.
+You should see eighty-one passing tests. They run with no network, no Hub and no model: this pack calls no model at all, so every answer is reproducible. The SDK has no mock for `ctx.commands` or `ctx.pipeline`, so `tests/conftest.py` builds two small fakes that route to this pack's real commands.
 
 ## What is inside
 
@@ -58,7 +58,7 @@ pack/
     references.py                      the '$step.field' grammar and a small type check
     engine.py                          validate a rule, resolve references, run the steps
     pipeline_compile.py                the linearity check and the stage compiler
-  tests/                               75 offline tests
+  tests/                               81 offline tests
 ```
 
 The commands are thin. Everything that decides something (validation, reference resolution, compilation) is plain Python with no `ctx`, so it is tested directly.
@@ -97,6 +97,7 @@ A **reference** is either `$documents` (the documents the run was given) or `$<s
 - a reference to a step that does not exist, or one that comes later;
 - a reference to a field the instruction does not return, with the list of fields it does;
 - `with` or `input` that name a parameter the instruction does not have, miss a required one, or set the same key in both;
+- a batch input (`records`, `values`) set through `with`: those must come from `$documents` or an earlier step through `input`, so every value, and every index in `failing_documents`, traces back to a document;
 - a fixed `with` value that breaks the instruction's argument model, constraints included (an empty `path` for `get-field` is refused before anything runs);
 - an `input` wired to a value of the wrong type, element types included (a list of strings cannot feed a parameter that wants a list of objects);
 - a verdict that is not a boolean field;
@@ -183,7 +184,7 @@ stage "same"   rule-engine-basics:texts-equal  config {}
 
 ## Why every instruction takes a batch
 
-A dispatch through `ctx.commands.execute` is not free: on a hosted Hub each one costs about a second, measured on a hosted Hub (not an exact figure). An instruction that checked one document at a time would turn a rule over fifty documents into hundreds of dispatches. So every instruction takes a list and returns a list (`get-field` reads a field from all the documents at once; `texts-equal` compares the whole batch and names the outliers; `texts-equal` compares strings and numbers as trimmed, case-insensitive text by default; a missing value, or any boolean, object or array, is never equal to anything, so a document without the field cannot pass by omission). The cost of a rule grows with the number of steps in it, never with the number of documents. `test_dispatches_equal_steps_whatever_the_number_of_documents` checks it with 1, 3 and 300 documents.
+A dispatch through `ctx.commands.execute` is not free: on a hosted Hub each one costs about a second (measured, not an exact figure). An instruction that checked one document at a time would turn a rule over fifty documents into hundreds of dispatches. So every instruction takes a list and returns a list (`get-field` reads a field from all the documents at once; `texts-equal` compares the whole batch and names the outliers; `texts-equal` compares strings and numbers as trimmed, case-insensitive text by default; a missing value, or any boolean, object or array, is never equal to anything, so a document without the field cannot pass by omission; when no value is shared by more than one document, or two groups tie, every document is flagged, and with a clear majority only the minority is). The cost of a rule grows with the number of steps in it, never with the number of documents. `test_dispatches_equal_steps_whatever_the_number_of_documents` checks it with 1, 3 and 300 documents.
 
 ## What's next
 

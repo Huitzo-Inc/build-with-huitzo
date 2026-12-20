@@ -1,4 +1,4 @@
-<!-- i18n-source-sha: ae628ba6b24c0699cc2f1e42a5e2c9d09d6094aa04aae1c6c904b153f6c102d8 -->
+<!-- i18n-source-sha: 64c7d030ad8021f2dbb13243412e682e1f3d4d3af11a8a5b94f90ed822bcab4c -->
 <!-- Traducción revisada de README.md. No edites contenido aquí: actualiza el inglés y vuelve a generar. Ver ../../.translation/README.md. -->
 
 # Pista del motor de reglas, parte 1: rule-engine-basics
@@ -35,7 +35,7 @@ pip install -e ".[dev]"
 pytest                  # pruebas sin conexión de este pack (lo que corre CI)
 ```
 
-Deberías ver setenta y cinco pruebas en verde. Corren sin red, sin Hub y sin modelo: este pack no llama a ningún modelo, así que cada respuesta es reproducible. El SDK no trae un mock para `ctx.commands` ni para `ctx.pipeline`, así que `tests/conftest.py` construye dos fakes pequeños que enrutan a los comandos reales de este pack.
+Deberías ver ochenta y una pruebas en verde. Corren sin red, sin Hub y sin modelo: este pack no llama a ningún modelo, así que cada respuesta es reproducible. El SDK no trae un mock para `ctx.commands` ni para `ctx.pipeline`, así que `tests/conftest.py` construye dos fakes pequeños que enrutan a los comandos reales de este pack.
 
 ## Qué contiene
 
@@ -61,7 +61,7 @@ pack/
     references.py                      la gramática '$paso.campo' y una verificación de tipos sencilla
     engine.py                          validar una regla, resolver referencias, ejecutar los pasos
     pipeline_compile.py                la verificación de linealidad y el compilador de etapas
-  tests/                               75 pruebas sin conexión
+  tests/                               81 pruebas sin conexión
 ```
 
 Los comandos son delgados. Todo lo que decide algo (validación, resolución de referencias, compilación) es Python plano sin `ctx`, así que se prueba directamente.
@@ -100,6 +100,7 @@ Una **referencia** es `$documents` (los documentos con los que se corrió) o `$<
 - una referencia a un paso que no existe, o a uno que viene después;
 - una referencia a un campo que la instrucción no devuelve, con la lista de los campos que sí devuelve;
 - un `with` o `input` que nombran un parámetro que la instrucción no tiene, omiten uno obligatorio o definen la misma clave en ambos;
+- una entrada por lote (`records`, `values`) fijada mediante `with`: esas deben venir de `$documents` o de un paso anterior mediante `input`, de modo que cada valor, y cada índice en `failing_documents`, se rastrea hasta un documento;
 - un valor fijo en `with` que incumple el modelo de argumentos de la instrucción, restricciones incluidas (un `path` vacío en `get-field` se rechaza antes de que corra algo);
 - un `input` conectado a un valor del tipo equivocado, tipos de los elementos incluidos (una lista de textos no puede alimentar un parámetro que espera una lista de objetos);
 - un veredicto que no es un campo booleano;
@@ -186,7 +187,7 @@ stage "same"   rule-engine-basics:texts-equal  config {}
 
 ## Por qué cada instrucción recibe un lote
 
-Un despacho mediante `ctx.commands.execute` no es gratis: en un Hub alojado cada uno cuesta aproximadamente un segundo, medido en un Hub alojado (no es una cifra exacta). Una instrucción que revisara un documento a la vez convertiría una regla sobre cincuenta documentos en cientos de despachos. Por eso cada instrucción recibe una lista y devuelve una lista (`get-field` lee un campo de todos los documentos a la vez; `texts-equal` compara el lote completo y señala los discrepantes; `texts-equal` compara textos y números como texto sin espacios y sin distinguir mayúsculas por defecto; un valor faltante, o cualquier booleano, objeto o arreglo, nunca es igual a nada, así que un documento sin el campo no puede pasar por omisión). El costo de una regla crece con el número de pasos que tiene, nunca con el número de documentos. `test_dispatches_equal_steps_whatever_the_number_of_documents` lo comprueba con 1, 3 y 300 documentos.
+Un despacho mediante `ctx.commands.execute` no es gratis: en un Hub alojado cada uno cuesta aproximadamente un segundo (medido, no una cifra exacta). Una instrucción que revisara un documento a la vez convertiría una regla sobre cincuenta documentos en cientos de despachos. Por eso cada instrucción recibe una lista y devuelve una lista (`get-field` lee un campo de todos los documentos a la vez; `texts-equal` compara el lote completo y señala los discrepantes; `texts-equal` compara textos y números como texto sin espacios y sin distinguir mayúsculas por defecto; un valor faltante, o cualquier booleano, objeto o arreglo, nunca es igual a nada, así que un documento sin el campo no puede pasar por omisión; cuando ningún valor es compartido por más de un documento, o dos grupos empatan, se marcan todos los documentos, y con una mayoría clara solo la minoría). El costo de una regla crece con el número de pasos que tiene, nunca con el número de documentos. `test_dispatches_equal_steps_whatever_the_number_of_documents` lo comprueba con 1, 3 y 300 documentos.
 
 ## Qué sigue
 
