@@ -1,0 +1,53 @@
+schema_version: 2
+
+pack:
+  name: rule-engine-basics
+  namespace: reef
+  version: 0.1.0
+  description: "A small rule engine: instruction commands, rules written as data, and one orchestrator that runs any rule."
+  author: "Huitzo"
+  visibility: public
+
+# No permissions: the engine reads the documents it is handed and calls other
+# commands in this same pack. It calls no model and touches no external service.
+permissions: []
+
+# The instruction set. Each one is a normal command you can run and test on its own.
+# Every instruction takes a batch and returns a batch, so a rule costs one dispatch
+# per step no matter how many documents it checks.
+commands:
+  - name: get-field
+    entry_point: "rule_engine_basics.commands.get_field:get_field"
+    description: "Instruction: read one dotted-path field from every document in a batch."
+    timeout: 30
+  - name: texts-equal
+    entry_point: "rule_engine_basics.commands.texts_equal:texts_equal"
+    description: "Instruction: compare a batch of values as text and name the outliers."
+    timeout: 30
+  - name: validate-shape
+    entry_point: "rule_engine_basics.commands.validate_shape:validate_shape"
+    description: "Instruction: check required keys and types on every document in a batch."
+    timeout: 30
+  # The control unit, in two flavours. Neither one changes when you add rules or instructions.
+  - name: run-rule
+    entry_point: "rule_engine_basics.commands.run_rule:run_rule"
+    description: "Run a rule (data) against documents by dispatching its instructions in order."
+    timeout: 120
+  - name: run-rule-pipeline
+    entry_point: "rule_engine_basics.commands.run_rule_pipeline:run_rule_pipeline"
+    description: "Run a linear rule as a runtime pipeline so the platform records every stage."
+    timeout: 120
+
+# The Policy Card. read_only: the engine reads documents and reports; it never writes.
+policy:
+  autonomy: read_only
+  allowed_actions: []
+  data_scope:
+    scope: tenant
+  audit:
+    level: standard
+
+metadata:
+  category: "rules"
+  keywords: ["rules", "rule-engine", "orchestration", "batch", "deterministic"]
+  icon: "list-checks"
