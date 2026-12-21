@@ -1,4 +1,4 @@
-<!-- i18n-source-sha: 4649aa1d6e97065ce04f5c81ba86a80d96ba7ad400eedb69e19820142a055ccd -->
+<!-- i18n-source-sha: 88061650a88b0f9b7305256bbca108b1d2fcdc9d0818872fc9358b603cfc6d86 -->
 <!-- Este archivo es una traducción revisada de README.md (la fuente en inglés). No lo edites a mano para corregir contenido: actualiza el inglés y vuelve a generar. Ver .translation/README.md. -->
 
 # build-with-huitzo
@@ -145,6 +145,7 @@ Una pista corta para construir un motor de reglas genérico y extensible: comand
 | Peldaño | Proyecto | Qué construirás | Qué demuestra |
 |---------|----------|-----------------|---------------|
 | **09a** | [`09a-rule-engine-basics`](./projects/09a-rule-engine-basics) | Tres instrucciones por lotes y dos orquestadores que ejecutan cualquier regla dada como JSON, despachando comandos o compilando un pipeline en ejecución. | Una verificación nueva es dato, no código: la regla se valida antes de correr nada y el costo crece con los pasos, nunca con los documentos. |
+| **09b** | [`09b-rule-engine-documents`](./projects/09b-rule-engine-documents) | Documentos del almacenamiento de archivos, reglas guardadas por tenant, un catálogo de instrucciones y una ejecución de conjunto de reglas que devuelve evidencia por archivo. | Las reglas guardadas son datos por tenant: las inválidas se rechazan al guardarlas, y una ejecución responde con archivos y razones, no con índices. |
 
 ## Ejecuta en tu propio Hub
 

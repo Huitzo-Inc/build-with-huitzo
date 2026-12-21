@@ -1,0 +1,104 @@
+schema_version: 2
+
+pack:
+  name: rule-engine-documents
+  namespace: reef
+  version: 0.1.0
+  description: "A team-ready rule engine: files, saved rules, a catalogue, and per-file evidence."
+  author: "Huitzo"
+  visibility: public
+
+# Documents live in the tenant's file storage. Nothing else leaves the pack: no model, no HTTP.
+permissions:
+  - files:read
+  - files:write
+
+services:
+  files: {}
+
+# Saved rules are one declared collection, scoped to the tenant: every user of the tenant
+# sees the same rules, and no other tenant sees them. The same four values appear in
+# `ctx.storage.collection(...)` in store.py.
+state:
+  collections:
+    - name: rules
+      scope: tenant
+      key_prefix: rules
+      model: "rule_engine_documents.models:Rule"
+      description: "Saved rules, one per id."
+
+commands:
+  # The instruction set: batch in, batch out. Only these can appear in a rule.
+  - name: get-field
+    entry_point: "rule_engine_documents.commands.get_field:get_field"
+    description: "Instruction: read one dotted-path field from every document in a batch."
+    timeout: 30
+  - name: texts-equal
+    entry_point: "rule_engine_documents.commands.texts_equal:texts_equal"
+    description: "Instruction: compare a batch of values as text and name the outliers."
+    timeout: 30
+  - name: validate-shape
+    entry_point: "rule_engine_documents.commands.validate_shape:validate_shape"
+    description: "Instruction: check required keys and types on every document in a batch."
+    timeout: 30
+  - name: normalize-text
+    entry_point: "rule_engine_documents.commands.normalize_text:normalize_text"
+    description: "Instruction: strip accents, collapse spaces and lower-case a batch of text values."
+    timeout: 30
+  # Documents.
+  - name: seed-documents
+    entry_point: "rule_engine_documents.commands.seed_documents:seed_documents"
+    description: "Write the sample onboarding documents into file storage."
+    timeout: 60
+  - name: load-documents
+    entry_point: "rule_engine_documents.commands.load_documents:load_documents"
+    description: "Read every JSON document under a folder prefix in file storage."
+    timeout: 60
+  # Saved rules.
+  - name: save-rule
+    entry_point: "rule_engine_documents.commands.rules:save_rule"
+    description: "Validate a rule and save it for the tenant. An invalid rule is refused, not stored."
+    timeout: 30
+    writes: [rules]
+  - name: list-rules
+    entry_point: "rule_engine_documents.commands.rules:list_rules"
+    description: "List the tenant's saved rules."
+    timeout: 30
+    reads: [rules]
+  - name: get-rule
+    entry_point: "rule_engine_documents.commands.rules:get_rule"
+    description: "Read one saved rule."
+    timeout: 30
+    reads: [rules]
+  - name: delete-rule
+    entry_point: "rule_engine_documents.commands.rules:delete_rule"
+    description: "Delete one saved rule."
+    timeout: 30
+    writes: [rules]
+  # The catalogue and the control unit.
+  - name: list-instructions
+    entry_point: "rule_engine_documents.commands.list_instructions:list_instructions"
+    description: "The catalogue of instructions a rule may use, with JSON Schema for each."
+    timeout: 30
+  - name: run-ruleset
+    entry_point: "rule_engine_documents.commands.run_ruleset:run_ruleset"
+    description: "Run saved rules over a folder of documents and return per-file evidence."
+    timeout: 300
+    reads: [rules]
+
+# The Policy Card. suggest: the pack reports what is wrong with each document and never
+# changes one. It writes only its own sample files and the tenant's saved rules.
+policy:
+  autonomy: suggest
+  allowed_actions:
+    - files:read
+    - files:write
+  data_scope:
+    scope: tenant
+  audit:
+    level: standard
+
+metadata:
+  category: "rules"
+  keywords: ["rules", "rule-engine", "documents", "evidence", "catalogue", "deterministic"]
+  icon: "list-checks"

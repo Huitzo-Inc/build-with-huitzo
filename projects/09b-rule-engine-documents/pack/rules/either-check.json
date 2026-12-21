@@ -1,0 +1,11 @@
+{
+  "id": "either-check",
+  "description": "Either the holder name or the holder id is the same on every document",
+  "steps": [
+    {"id": "names", "use": "get-field", "with": {"path": "holder.name"}, "input": {"records": "$documents"}},
+    {"id": "ids", "use": "get-field", "with": {"path": "holder.id"}, "input": {"records": "$documents"}},
+    {"id": "same-name", "use": "texts-equal", "input": {"values": "$names.values"}},
+    {"id": "same-id", "use": "texts-equal", "input": {"values": "$ids.values"}}
+  ],
+  "verdict": {"any": ["$same-name.equal", "$same-id.equal"]}
+}
