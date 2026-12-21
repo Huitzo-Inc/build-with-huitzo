@@ -1,0 +1,136 @@
+schema_version: 2
+
+pack:
+  name: rule-engine-governed
+  namespace: reef
+  version: 0.1.0
+  description: "A governed rule engine: nested logic, rules built from rules, one checked AI instruction, three outcomes, and an audit record per run."
+  author: "Huitzo"
+  visibility: public
+
+# Documents live in the tenant's file storage, and one instruction (extract-entity) asks the
+# model for structured output. Every token here also appears in policy.allowed_actions below.
+permissions:
+  - llm:complete
+  - files:read
+  - files:write
+
+services:
+  files: {}
+  # A capability requirement, never a model name. The Hub resolves the "default" profile to
+  # a concrete model that can return structured output.
+  llm:
+    required: true
+    requirements:
+      min_context: 8000
+      capabilities:
+        - structured_output
+
+# Saved rules are one declared collection, scoped to the tenant: every user of the tenant
+# sees the same rules, and no other tenant sees them. `runs` holds one audit record per run.
+# The same four values appear in `ctx.storage.collection(...)` in store.py.
+state:
+  collections:
+    - name: rules
+      scope: tenant
+      key_prefix: rules
+      model: "rule_engine_governed.models:StoredRule"
+      description: "Saved rules, one per id, with a version and a content hash."
+    - name: runs
+      scope: tenant
+      key_prefix: runs
+      model: "rule_engine_governed.models:RunRecord"
+      description: "One audit record per run: documents, rule versions, every step, the outcome."
+
+commands:
+  # The instruction set: batch in, batch out. Only these can appear in a rule.
+  - name: get-field
+    entry_point: "rule_engine_governed.commands.get_field:get_field"
+    description: "Instruction: read one dotted-path field from every document in a batch."
+    timeout: 30
+  - name: texts-equal
+    entry_point: "rule_engine_governed.commands.texts_equal:texts_equal"
+    description: "Instruction: compare a batch of values as text and name the outliers."
+    timeout: 30
+  - name: validate-shape
+    entry_point: "rule_engine_governed.commands.validate_shape:validate_shape"
+    description: "Instruction: check required keys and types on every document in a batch."
+    timeout: 30
+  - name: normalize-text
+    entry_point: "rule_engine_governed.commands.normalize_text:normalize_text"
+    description: "Instruction: strip accents, collapse spaces and lower-case a batch of text values."
+    timeout: 30
+  - name: extract-entity
+    entry_point: "rule_engine_governed.commands.extract_entity:extract_entity"
+    description: "Instruction: extract a named entity from free text (the one AI step), one model call for the whole batch, then keep only values found in the source text."
+    timeout: 90
+  # Documents.
+  - name: seed-documents
+    entry_point: "rule_engine_governed.commands.seed_documents:seed_documents"
+    description: "Write the sample onboarding documents into file storage."
+    timeout: 60
+  - name: load-documents
+    entry_point: "rule_engine_governed.commands.load_documents:load_documents"
+    description: "Read every JSON document under a folder prefix in file storage."
+    timeout: 60
+  # Saved rules.
+  - name: save-rule
+    entry_point: "rule_engine_governed.commands.rules:save_rule"
+    description: "Validate a rule and save it for the tenant. An invalid rule is refused, not stored."
+    timeout: 30
+    writes: [rules]
+  - name: list-rules
+    entry_point: "rule_engine_governed.commands.rules:list_rules"
+    description: "List the tenant's saved rules."
+    timeout: 30
+    reads: [rules]
+  - name: get-rule
+    entry_point: "rule_engine_governed.commands.rules:get_rule"
+    description: "Read one saved rule."
+    timeout: 30
+    reads: [rules]
+  - name: delete-rule
+    entry_point: "rule_engine_governed.commands.rules:delete_rule"
+    description: "Delete one saved rule."
+    timeout: 30
+    writes: [rules]
+  # The catalogue and the control unit.
+  - name: list-instructions
+    entry_point: "rule_engine_governed.commands.list_instructions:list_instructions"
+    description: "The catalogue of instructions a rule may use, with JSON Schema for each."
+    timeout: 30
+  - name: run-ruleset
+    entry_point: "rule_engine_governed.commands.run_ruleset:run_ruleset"
+    description: "Run saved rules over a folder of documents: per-file evidence, a three-state outcome, and an audit record."
+    timeout: 300
+    reads: [rules]
+    writes: [runs]
+  - name: get-run
+    entry_point: "rule_engine_governed.commands.runs:get_run"
+    description: "Read the audit record of one run."
+    timeout: 30
+    reads: [runs]
+  - name: list-runs
+    entry_point: "rule_engine_governed.commands.runs:list_runs"
+    description: "List the audit records of past runs, newest first."
+    timeout: 30
+    reads: [runs]
+
+# The Policy Card. suggest: the pack reports what is wrong with each document and never
+# changes one. It writes only its own sample files, the tenant's saved rules and its audit
+# records. The model only proposes a value; deterministic code verifies it and owns the outcome.
+policy:
+  autonomy: suggest
+  allowed_actions:
+    - llm:complete
+    - files:read
+    - files:write
+  data_scope:
+    scope: tenant
+  audit:
+    level: detailed
+
+metadata:
+  category: "rules"
+  keywords: ["rules", "rule-engine", "documents", "evidence", "governance", "audit", "ai-step"]
+  icon: "list-checks"

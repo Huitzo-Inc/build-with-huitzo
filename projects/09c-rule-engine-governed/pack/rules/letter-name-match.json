@@ -1,0 +1,41 @@
+{
+  "id": "letter-name-match",
+  "description": "The name written in each letter is the same person on every document (AI extraction, checked against the text)",
+  "steps": [
+    {
+      "id": "letters",
+      "use": "get-field",
+      "with": {
+        "path": "letter"
+      },
+      "input": {
+        "records": "$documents"
+      }
+    },
+    {
+      "id": "found",
+      "use": "extract-entity",
+      "with": {
+        "entity": "the full name of the account holder"
+      },
+      "input": {
+        "values": "$letters.values"
+      }
+    },
+    {
+      "id": "clean",
+      "use": "normalize-text",
+      "input": {
+        "values": "$found.values"
+      }
+    },
+    {
+      "id": "same",
+      "use": "texts-equal",
+      "input": {
+        "values": "$clean.values"
+      }
+    }
+  ],
+  "verdict": "$same.equal"
+}
